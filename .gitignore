@@ -1,0 +1,13 @@
+# Configurations reelles et secrets (ne jamais publier)
+*.conf
+!*.conf.example
+secrets.env
+*.vault.*
+*.secret
+*.key
+*.pass
+.env
+.vault_pass
+*.swp
+.DS_Store
+Thumbs.db

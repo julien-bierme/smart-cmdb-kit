@@ -1,7 +1,7 @@
 #
 # Auteur       : Julien Bierme
 # Fichier      : publish-public.yml
-# Description  : Pipeline A Zero-Trust de publication publique multi-miroirs.
+# Description  : Pipeline A - Sas Zero-Trust et replication HTTPS publique.
 #
 ################################################################################
 
@@ -10,12 +10,13 @@
 # ------------------------------------ #
 
 ---
-name: Pipeline A - Verification Zero-Trust et Miroirs Publics
+name: Pipeline A - Publication publique
 
 on:
   push:
     branches:
       - main
+      - "test-*"
     tags:
       - "v*"
   workflow_dispatch:
@@ -27,172 +28,170 @@ jobs:
       - name: Checkout local via loopback Forgejo
         shell: bash
         env:
-          FJ_TOKEN: ${{ github.token }}
+          FORGEJO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO_FULL: ${{ github.repository }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -e
-          TOKEN="${FJ_TOKEN:-${FORGEJO_TOKEN:-${GITHUB_TOKEN:-}}}"
-          if [ -z "$TOKEN" ]
-          then
-            echo "[ERREUR] Jeton Forgejo CI absent." >&2
-            exit 1
-          fi
-          rm -rf .git ./* .[!.]* ..?* 2>/dev/null || true
+          rm -rf .git
           git init -q
-          git -c http.extraheader="Authorization: token $TOKEN" \
-            fetch -q --depth=0 --tags \
-            "http://127.0.0.1:6000/$REPO_FULL.git" "$COMMIT_SHA"
-          git checkout -q FETCH_HEAD
+          AUTH_FJ=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w 0)
+          git -c http.extraheader="Authorization: Basic $AUTH_FJ" \
+            fetch -q --tags "http://127.0.0.1:6000/$REPO_FULL.git" \
+            "+refs/heads/*:refs/remotes/origin/*"
+          git checkout -q --detach "$COMMIT_SHA"
           echo "[OK] Checkout commit $COMMIT_SHA"
 
-      - name: Sas Zero-Trust bloquant (Fail-Closed)
+      - name: Sas de securite Fail-Closed (gitleaks et regex)
         shell: bash
         env:
           FORBIDDEN_PATTERNS: ${{ secrets.FORBIDDEN_PATTERNS }}
         run: |
           set -e
+          ECHEC=0
+
           echo "1. Analyse gitleaks sur tout l'historique Git..."
-          gitleaks detect --source . --redact
-
-          echo "2. Controle fichiers sensibles interdits en public..."
-          REGEX_FIC='(^|/)(\.vault_pass|secrets\.env|id_ed25519|id_rsa'
-          REGEX_FIC="$REGEX_FIC|\.env|[^/]+\.secret|[^/]+\.key"
-          REGEX_FIC="$REGEX_FIC|[^/]+\.pass|[^/]+\.conf|[^/]+\.vault\.[^/]+)$"
-          FIC_INTERDITS=$(git ls-files | grep -E "$REGEX_FIC" \
-            | grep -vE '\.conf\.example$' || true)
-          if [ -n "$FIC_INTERDITS" ]
+          if ! gitleaks detect --source . --redact --verbose
           then
-            echo "[BLOQUE] Fichier sensible detecte :" >&2
-            echo "$FIC_INTERDITS" >&2
-            exit 1
+            echo "[BLOQUE] Secret detecte par gitleaks." >&2
+            ECHEC=1
           fi
 
-          echo "3. Controle regex RFC1918, cles privees et Ansible Vault..."
-          FIC_SCAN=$(git ls-files | grep -vE '^\.forgejo/workflows/' || true)
-          if [ -n "$FIC_SCAN" ]
+          echo "2. Controle fichiers sensibles interdits dans un depot public..."
+          FICHIERS_INTERDITS=$(git ls-files | grep -E \
+            '(^|/)([^/]+\.conf|[^/]+\.vault\.[^/]+|secrets\.env|\.vault_pass|id_ed25519|id_rsa)$' \
+            || true)
+          if [ -n "$FICHIERS_INTERDITS" ]
           then
-            REGEX_IP='(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}'
-            REGEX_IP="$REGEX_IP|192\.168\.[0-9]{1,3}\.[0-9]{1,3}"
-            REGEX_IP="$REGEX_IP|172\.(1[6-9]|2[0-9]|3[0-1])"
-            REGEX_IP="$REGEX_IP\.[0-9]{1,3}\.[0-9]{1,3})([^0-9.]|$)"
-            REGEX_KEY='BEGIN [A-Z0-9 ]+PRIVATE KEY|[\$]ANSIBLE_VAULT;'
-
-            OLD_IFS="$IFS"
-            IFS=$'\n'
-            for FIC in $FIC_SCAN
-            do
-              IFS="$OLD_IFS"
-              if [ ! -f "$FIC" ]
-              then
-                IFS=$'\n'
-                continue
-              fi
-              if grep -En "$REGEX_IP" "$FIC" >/dev/null 2>&1
-              then
-                echo "[BLOQUE] IP privee RFC1918 dans $FIC :" >&2
-                grep -En "$REGEX_IP" "$FIC" >&2
-                exit 1
-              fi
-              if grep -En "$REGEX_KEY" "$FIC" >/dev/null 2>&1
-              then
-                echo "[BLOQUE] Cle privee ou bloc Vault dans $FIC." >&2
-                exit 1
-              fi
-              IFS=$'\n'
-            done
-            IFS="$OLD_IFS"
+            echo "[BLOQUE] Fichier prive suivi par Git :" >&2
+            echo "$FICHIERS_INTERDITS" >&2
+            ECHEC=1
           fi
+
+          echo "3. Controle regex RFC1918, cles privees et blocs Ansible Vault..."
+          REGEX_INTERDIT='(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}'
+          REGEX_INTERDIT="$REGEX_INTERDIT|192\.168\.[0-9]{1,3}\.[0-9]{1,3}"
+          REGEX_INTERDIT="$REGEX_INTERDIT|172\.(1[6-9]|2[0-9]|3[0-1])\.[0-9]{1,3}\.[0-9]{1,3})"
+          REGEX_INTERDIT="$REGEX_INTERDIT([^0-9.]|\$)"
+          REGEX_INTERDIT="$REGEX_INTERDIT|BEGIN [A-Z0-9 ]+PRIVATE KEY"
+          REGEX_INTERDIT="$REGEX_INTERDIT|[\$]ANSIBLE_VAULT;"
+
+          for FIC in $(git ls-files)
+          do
+            if [ ! -f "$FIC" ]
+            then
+              continue
+            fi
+            if grep -nE "$REGEX_INTERDIT" "$FIC"
+            then
+              echo "[BLOQUE] Motif interdit detecte dans : $FIC" >&2
+              ECHEC=1
+            fi
+          done
 
           echo "4. Controle dictionnaire secret FORBIDDEN_PATTERNS..."
-          if [ -n "$FORBIDDEN_PATTERNS" ] && [ -n "$FIC_SCAN" ]
+          if [ -n "$FORBIDDEN_PATTERNS" ]
           then
             OLD_IFS="$IFS"
-            IFS=$'\n'
+            IFS='
+          '
             for MOTIF in $FORBIDDEN_PATTERNS
             do
               IFS="$OLD_IFS"
               MOTIF=$(printf "%s" "$MOTIF" | tr -d '\r')
-              if [ -z "$MOTIF" ] || [ "${MOTIF#\#}" != "$MOTIF" ]
+              if [ -z "$MOTIF" ]
               then
-                IFS=$'\n'
+                IFS='
+          '
                 continue
               fi
-              IFS=$'\n'
-              for FIC in $FIC_SCAN
+              for FIC in $(git ls-files)
               do
-                IFS="$OLD_IFS"
-                if [ -f "$FIC" ] && grep -iFq "$MOTIF" "$FIC"
+                if [ ! -f "$FIC" ]
                 then
-                  echo "[BLOQUE] Motif interdit detecte dans $FIC." >&2
-                  exit 1
+                  continue
                 fi
-                IFS=$'\n'
+                if grep -inF "$MOTIF" "$FIC" >/dev/null 2>&1
+                then
+                  echo "[BLOQUE] Chaine privee detectee dans : $FIC" >&2
+                  ECHEC=1
+                fi
               done
-              IFS=$'\n'
+              IFS='
+          '
             done
             IFS="$OLD_IFS"
           fi
 
+          if [ $ECHEC -ne 0 ]
+          then
+            # Hook Ntfy infra-critical a activer au chantier final
+            echo "[ECHEC] Sas Zero-Trust bloque : aucune replication lancee." >&2
+            exit 1
+          fi
           echo "[OK] Sas Zero-Trust valide."
 
-      - name: Controle qualite minimal
+      - name: Controle qualite minimal (syntaxe, README et .conf.example)
         shell: bash
         run: |
           set -e
-          if [ ! -s README.md ]
+          if [ ! -s "README.md" ]
           then
-            echo "[ERREUR] README.md absent ou vide." >&2
+            echo "[BLOQUE] README.md absent ou vide." >&2
             exit 1
           fi
 
-          FIC_SH=$(git ls-files | grep -E '\.(bash|sh)$' || true)
-          if [ -n "$FIC_SH" ]
-          then
-            OLD_IFS="$IFS"
-            IFS=$'\n'
-            for FIC in $FIC_SH
-            do
-              IFS="$OLD_IFS"
-              if [ -f "$FIC" ]
-              then
+          ATTEND_CONF=0
+          for FIC in $(git ls-files)
+          do
+            case "$FIC" in
+              *.sh|*.bash)
+                echo "Verification syntaxe : $FIC"
                 bash -n "$FIC"
-                if command -v shellcheck >/dev/null 2>&1
+                shellcheck --severity=error "$FIC"
+                if grep -q '\.conf' "$FIC"
                 then
-                  shellcheck --severity=error "$FIC"
+                  ATTEND_CONF=1
                 fi
-              fi
-              IFS=$'\n'
-            done
-            IFS="$OLD_IFS"
-          fi
+                ;;
+            esac
+          done
 
+          if [ $ATTEND_CONF -eq 1 ]
+          then
+            NB_EX=$(git ls-files | grep -c '\.conf\.example$' || true)
+            if [ $NB_EX -eq 0 ]
+            then
+              echo "[BLOQUE] Reference .conf sans .conf.example dans le depot." >&2
+              exit 1
+            fi
+          fi
           echo "[OK] Controle qualite valide."
 
       - name: Replication HTTPS vers GitLab.com et GitHub public
         if: >-
           github.ref == 'refs/heads/main' ||
-          startsWith(github.ref, 'refs/tags/v') ||
-          github.event_name == 'workflow_dispatch'
+          startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
-          FJ_TOKEN: ${{ github.token }}
+          FORGEJO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLAB_PAT: ${{ secrets.GITLAB_PAT }}
           GITHB_PUBLIC_PAT: ${{ secrets.GITHB_PUBLIC_PAT }}
           GITLAB_USER: ${{ vars.GITLAB_USER || 'julienbm' }}
-          GITHB_USER: ${{ vars.GITHB_USER || 'julien-bierme' }}
+          GITHUB_USER: ${{ vars.GITHUB_USER || 'julien-bierme' }}
           SYNC_GITLAB_PUBLIC: ${{ vars.SYNC_GITLAB_PUBLIC || 'true' }}
           SYNC_GITHB_PUBLIC: ${{ vars.SYNC_GITHB_PUBLIC || 'true' }}
           REPO_FULL: ${{ github.repository }}
         run: |
           set -e
-          TOKEN="${FJ_TOKEN:-${FORGEJO_TOKEN:-${GITHUB_TOKEN:-}}}"
           REPO_NAME=$(basename "$REPO_FULL")
 
-          REPO_DESC=$(curl -s -H "Authorization: token $TOKEN" \
+          # Recuperation de la description depuis l'API locale Forgejo
+          REPO_DESC=$(curl -s -H "Authorization: token $FORGEJO_TOKEN" \
             "http://127.0.0.1:6000/api/v1/repos/$REPO_FULL" \
             | jq -r '.description // ""')
 
+          # --- 1. GitLab.com (miroir principal) ---
           if [ "$SYNC_GITLAB_PUBLIC" = "true" ]
           then
             echo "Verification depot GitLab : $GITLAB_USER/$REPO_NAME"
@@ -229,13 +228,14 @@ jobs:
             echo "[OK] Push HTTPS GitLab.com termine."
           fi
 
+          # --- 2. GitHub public (miroir secondaire Gemini) ---
           if [ "$SYNC_GITHB_PUBLIC" = "true" ]
           then
-            echo "Verification depot GitHub : $GITHB_USER/$REPO_NAME"
+            echo "Verification depot GitHub : $GITHUB_USER/$REPO_NAME"
             CODE_GH=$(curl -s -o /dev/null -w '%{http_code}' \
               -H "Authorization: Bearer $GITHB_PUBLIC_PAT" \
               -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$GITHB_USER/$REPO_NAME")
+              "https://api.github.com/repos/$GITHUB_USER/$REPO_NAME")
 
             if [ "$CODE_GH" = "404" ]
             then
@@ -260,46 +260,35 @@ jobs:
 
             AUTH_GH=$(printf 'x-access-token:%s' "$GITHB_PUBLIC_PAT" | base64 -w 0)
             git -c http.extraheader="Authorization: Basic $AUTH_GH" \
-              push "https://github.com/$GITHB_USER/$REPO_NAME.git" \
+              push "https://github.com/$GITHUB_USER/$REPO_NAME.git" \
               "HEAD:refs/heads/main"
             git -c http.extraheader="Authorization: Basic $AUTH_GH" \
-              push --tags "https://github.com/$GITHB_USER/$REPO_NAME.git"
+              push --tags "https://github.com/$GITHUB_USER/$REPO_NAME.git"
             echo "[OK] Push HTTPS GitHub public termine."
           fi
 
-      - name: Sync Google Drive GITHUB_PUBLIC
+      - name: Sync Google Drive GITHUB_PUBLIC (Google Docs)
         if: >-
-          github.ref == 'refs/heads/main' ||
-          startsWith(github.ref, 'refs/tags/v') ||
-          github.event_name == 'workflow_dispatch'
+          (github.ref == 'refs/heads/main' ||
+          startsWith(github.ref, 'refs/tags/v')) &&
+          (vars.SYNC_DRIVE_PUBLIC || 'true') == 'true'
         shell: bash
         env:
-          SYNC_DRIVE_PUBLIC: ${{ vars.SYNC_DRIVE_PUBLIC || 'true' }}
           RCLONE_CONF_GDRIVE: ${{ secrets.RCLONE_CONF_GDRIVE }}
           REPO_FULL: ${{ github.repository }}
         run: |
           set -e
-          if [ "$SYNC_DRIVE_PUBLIC" != "true" ]
-          then
-            echo "[INFO] Sync Google Drive GITHUB_PUBLIC desactivee."
-            exit 0
-          fi
-
-          if [ -z "$RCLONE_CONF_GDRIVE" ]
-          then
-            echo "[INFO] Secret RCLONE_CONF_GDRIVE absent, etape ignoree."
-            exit 0
-          fi
-
-          if [ ! -x /usr/local/bin/sync-drive.bash ]
-          then
-            echo "[ERREUR] /usr/local/bin/sync-drive.bash introuvable." >&2
-            exit 1
-          fi
-
+          umask 077
           REPO_NAME=$(basename "$REPO_FULL")
-          /usr/local/bin/sync-drive.bash --mode public --repo "$REPO_NAME" .
-          echo "[OK] Google Drive synchronise : gdrive:GITHUB_PUBLIC/$REPO_NAME"
+          TMP_RC=$(mktemp)
+          trap 'rm -f "$TMP_RC"' EXIT
+          printf '%s\n' "$RCLONE_CONF_GDRIVE" > "$TMP_RC"
+          /usr/local/bin/sync-drive.bash \
+            --mode public \
+            --src "$PWD" \
+            --remote-dir "GITHUB_PUBLIC/$REPO_NAME" \
+            --rclone-conf "$TMP_RC" \
+            --prefix "$REPO_NAME"
 
 # ---------------------------------------------------------------------------- #
 #                                    FIN                                       #

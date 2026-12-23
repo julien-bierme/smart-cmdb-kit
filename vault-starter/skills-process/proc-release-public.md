@@ -5,7 +5,7 @@ commande: "/release-public"
 scope: it
 visibility: gemini-it
 created: 2026-12-22
-updated: 2026-12-22
+updated: 2026-12-23
 tags:
   - system/procedure
   - it/release
@@ -19,7 +19,7 @@ Invoquee avant la premiere publication publique d'un projet ou la pose d'un tag 
 ## 2. Checklist bloquante (Zero-Trust et qualite)
 1. **Etancheite Zero-Trust :**
    * Aucun fichier `.conf` reel, `secrets.env`, `*.vault.*` ni cle privee suivi par Git.
-   * Aucune adresse IP RFC1918 ou publique reelle, aucun domaine personnel (`acme.example`, `acme.example`), aucun chemin local (`/mnt/FIC`), aucun nom propre dans le code, les commentaires ou le `README.md`.
+   * Aucune adresse IP RFC 1918 ou publique reelle, aucun domaine prive, aucun chemin local personnel ni nom propre dans le code, les commentaires ou le `README.md`.
    * Presence d'un `.gitignore` excluant `*.conf`, `secrets.env`, `*.vault.*`, `*.secret`, `.env` et d'un `.gitattributes` imposant `LF`.
 2. **Completude documentaire (`README.md`) :**
    * Verifier les 6 sections : Presentation, Architecture technique, Prerequis, Installation, Configuration (`.conf.example`), Exploitation et verification.
@@ -33,5 +33,6 @@ Invoquee avant la premiere publication publique d'un projet ou la pose d'un tag 
 
 ## 3. Validation et pose de tag
 1. Tester le sas anti-fuite sur une branche `test-*` si premier deploiement.
-2. Pousser sur `main`, poser le tag annoté (`git tag -a v1.0.0 -m "Release v1.0.0" && git push origin v1.0.0`).
+2. Pousser sur `main`, poser le tag annote (`git tag -a v1.0.0 -m "Release v1.0.0" && git push origin v1.0.0`).
 3. Verifier le passage au vert du Pipeline A et l'apparition sur GitLab, GitHub public et `GITHUB_PUBLIC/`.
+

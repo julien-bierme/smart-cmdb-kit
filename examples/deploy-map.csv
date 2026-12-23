@@ -1,0 +1,8 @@
+projet;machine;type_source;chemin_source;chemin_cible;proprietaire;droits;post_cmd;actif
+web-collector;cloud-web-01;repo;linux/web-collector/src/collector.bash;/opt/scripts/web-collector/collector.bash;root:webjobs;0750;none;true
+web-collector;cloud-web-01;infra;configs/cloud-web-01/web-collector/collector.conf;/opt/scripts/web-collector/collector.conf;root:webjobs;0640;none;true
+web-collector;cloud-web-01;vault;configs/cloud-web-01/web-collector/secrets.vault.env;/opt/scripts/web-collector/secrets.env;root:webjobs;0640;systemctl restart web-collector.timer;true
+nft-blocklist;cloud-web-01;repo;network-sec/nft-blocklist/src/update-blocklist.bash;/usr/local/sbin/update-blocklist.bash;root:feedpush;0750;none;true
+smart-cmdb;forge-hq;repo;linux/smart-cmdb-kit/bin/sync-drive.bash;/usr/local/bin/sync-drive.bash;root:root;0755;none;true
+smart-cmdb;forge-hq;infra;configs/forge-hq/smart-cmdb/sync-drive.conf;/usr/local/bin/sync-drive.conf;root:root;0644;none;true
+siem-agent;siem-dr-01;infra;configs/siem-dr-01/siem-agent/agent.conf;/etc/siem-agent/agent.conf;root:root;0640;none;false

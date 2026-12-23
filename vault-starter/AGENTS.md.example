@@ -1,0 +1,24 @@
+# AGENTS.md — Carte du Workspace et règles pour agents IA locaux
+
+## 1. Carte du Workspace (`/workspace/`)
+* `core/smart-cmdb/` : Vault Obsidian global (SSOT, docs IT, projets, notes).
+* `core/infra-ops/` : configurations de production, `deploy-map.csv`, Ansible et coffres chiffrés `ansible-vault`.
+* `linux/`, `windows/`, `network-sec/`, `web/` : dépôts génériques destinés à la publication publique (zéro donnée personnelle).
+
+## 2. Protocole de lecture avant action
+1. Pour un projet IT : lire sa note maître `30_PROJETS/it/<projet>/<projet>.md`.
+2. Consulter les CSV faisant autorité : `10_INFRA_DATA/inventory.csv`, `10_INFRA_DATA/network-flows.csv` et `core/infra-ops/deployments/deploy-map.csv`.
+3. Suivre les Wikilinks `[[...]]` vers les fiches machines et services concernées.
+
+## 3. Conformité et SSOT
+* Respecter les modèles de `00_SYSTEM/templates/it/` et le nommage `kebab-case` ASCII (`site-*`, `<short-name>`, `service-*`, `conf-*-*`, `cmd-*`).
+* Ne jamais éditer manuellement le texte entre `<!-- AUTO:...:START -->` et `<!-- AUTO:...:END -->` : modifier le CSV source puis relancer `ssot-gen.bash`.
+
+## 4. Garde-fous Zero-Trust
+* Interdiction d'accéder aux dossiers personnels hors Workspace ou au coffre Cryptomator.
+* Interdiction de lire ou déchiffrer les fichiers `*.vault.*`, `vault.yml` ou `.vault_pass`.
+* Interdiction d'écrire une IP réelle, un domaine privé, un chemin local ou un secret dans un dépôt générique (`linux/`, `network-sec/`, etc.).
+* Aucun `sync-target push` ni `git push` sans validation humaine préalable du `git diff`.
+
+## 5. Procédures disponibles (`00_SYSTEM/skills-process/`)
+Invoquables à la demande : `/done`, `/triage-inbox`, `/retrodoc`, `/new-machine`, `/decommission`, `/weekly-review`, `/release-public`, `/postmortem`.

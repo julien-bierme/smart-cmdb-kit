@@ -1,0 +1,109 @@
+#
+# Auteur       : Votre Nom
+# Fichier      : sync-smart-cmdb.yml.example
+# Description  : Pipeline B - Allowlist IT, sanitisation et synchro Drive/GitHub.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      sync-smart-cmdb.yml    #
+# ------------------------------------ #
+
+---
+name: Pipeline B - Sanitisation et Miroir Smart CMDB
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  sanitize-and-mirror:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout local via loopback Forgejo
+        shell: bash
+        env:
+          FORGEJO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_FULL: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -e
+          rm -rf .git
+          git init -q
+          AUTH_FJ=$(printf 'x-access-token:\%s' "$FORGEJO_TOKEN" | base64 -w 0)
+          git -c http.extraheader="Authorization: Basic $AUTH_FJ" \
+            fetch -q --tags "http://127.0.0.1:6000/$REPO_FULL.git" \
+            "+refs/heads/*:refs/remotes/origin/*"
+          git checkout -q --detach "$COMMIT_SHA"
+          echo "[OK] Checkout commit $COMMIT_SHA"
+
+      - name: Allowlist, sanitisation 2 couches, index et sas Fail-Closed
+        shell: bash
+        env:
+          SANITIZE_MAP_PERMANENT: ${{ secrets.SANITIZE_MAP_PERMANENT }}
+          SANITIZE_MAP_RFC1918: ${{ secrets.SANITIZE_MAP_RFC1918 }}
+          ANONYMIZE_INTERNAL_TOPOLOGY: ${{ vars.ANONYMIZE_INTERNAL_TOPOLOGY || 'true' }}
+        run: |
+          set -e
+          rm -rf /tmp/smart-cmdb-staging
+          bash 00_SYSTEM/scripts/sanitize-mirror.bash \
+            --src "$PWD" \
+            --dest /tmp/smart-cmdb-staging
+
+      - name: Sync Google Drive CMDB (Google Docs natifs)
+        if: (vars.SYNC_DRIVE_CMDB || 'true') == 'true'
+        shell: bash
+        env:
+          RCLONE_CONF_GDRIVE: ${{ secrets.RCLONE_CONF_GDRIVE }}
+        run: |
+          set -e
+          umask 077
+          TMP_RC=$(mktemp)
+          trap 'rm -f "$TMP_RC"' EXIT
+          printf '%s\n' "$RCLONE_CONF_GDRIVE" > "$TMP_RC"
+          /usr/local/bin/sync-drive.bash \
+            --mode cmdb \
+            --src /tmp/smart-cmdb-staging \
+            --remote-dir "CMDB" \
+            --rclone-conf "$TMP_RC"
+
+      - name: Option Miroir GitHub prive sanitise
+        if: (vars.SYNC_GITHB_PRIVATE || 'false') == 'true'
+        shell: bash
+        env:
+          GITHB_PRIVATE_PAT: ${{ secrets.GITHB_PRIVATE_PAT }}
+          GITHUB_USER: ${{ vars.GITHUB_USER || 'your-github-user' }}
+          MIRROR_REPO: ${{ vars.MIRROR_REPO || 'smart-cmdb-mirror' }}
+        run: |
+          set -e
+          TMP_MIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_MIR"' EXIT
+          AUTH_GH=$(printf 'x-access-token:\%s' "$GITHB_PRIVATE_PAT" | base64 -w 0)
+          git -c http.extraheader="Authorization: Basic $AUTH_GH" \
+            clone -q "https://github.com/$GITHUB_USER/$MIRROR_REPO.git" "$TMP_MIR"
+          rsync -a --delete --exclude='.git/' \
+            /tmp/smart-cmdb-staging/ "$TMP_MIR/"
+          cd "$TMP_MIR"
+          if [ -n "$(git status --porcelain)" ]
+          then
+            git config user.name "Forgejo CI"
+            git config user.email "ci@acme.example"
+            git add -A
+            git commit -m "chore(ci): sync sanitised smart-cmdb"
+            git -c http.extraheader="Authorization: Basic $AUTH_GH" push -q
+            echo "[OK] Miroir GitHub prive mis a jour."
+          else
+            echo "[INFO] Aucun diff sur le miroir GitHub prive."
+          fi
+
+      - name: Nettoyage staging
+        if: always()
+        shell: bash
+        run: |
+          rm -rf /tmp/smart-cmdb-staging
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

@@ -1,0 +1,17 @@
+# AGENTS_GEMINI.md — Consignes pour IA Cloud (Passerelle sanitisée)
+
+## 1. Périmètre du miroir
+* Ce miroir contient exclusivement le périmètre IT filtré par Allowlist et sanitisé (aucune note personnelle, aucun fichier `core/infra-ops/`).
+* Les noms de sites et préfixes IP internes peuvent être remplacés par des alias déterministes (`site-a`, `site-b`, plages RFC 2544) : conserver ces alias tels quels sans demander les valeurs réelles.
+
+## 2. Lecture sélective en 2 temps
+1. Lire en priorité `00-INDEX-CMDB` pour localiser les documents pertinents.
+2. N'ouvrir que les 2 à 4 documents strictement nécessaires (`inventory-csv`, `network-flows-csv`, fiches machines/projets cibles).
+3. Résoudre les Wikilinks `[[identifiant]]` vers la fiche `identifiant` correspondante.
+
+## 3. Restitution en Mode Handoff (lecture seule)
+Découper toute proposition de modification en trois blocs distincts :
+1. **Dépôt générique (`<org>/<projet>/`) :** code générique, `.conf.example`, `README.md`.
+2. **Exploitation privée (`core/infra-ops/`) :** `.conf` réelle (avec placeholders si valeur masquée), ligne `deploy-map.csv`.
+3. **Documentation (`core/smart-cmdb/`) :** blocs Markdown et lignes CSV prêts à intégrer.
+

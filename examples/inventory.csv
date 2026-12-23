@@ -1,0 +1,10 @@
+short_name;site;type_hote;admin_ip;ssh_port;os;criticality;deploy_level;pre_backup_mode;night_shutdown;status;role_summary
+fw-hq-01;site-hq;firewall;198.18.10.254;-;pfSense 2.7;critique;3;pfsense-xml;false;actif;Pare-feu perimetrique et VPN WireGuard
+pve-hq-01;site-hq;pve;198.18.10.10;22;Proxmox VE 8;haute;3;pve-snapshot;true;actif;Hyperviseur principal (extinction nocturne)
+forge-hq;site-hq;vm;198.18.20.10;22;Debian 12;critique;1;pve-snapshot;true;actif;Forgejo prive et Runner CI/CD
+ctrl-hq-01;site-hq;sbc;198.18.10.5;22;Debian 12;haute;2;none;false;actif;Controleur autonome Ansible et drift-check
+admin-ws;site-hq;workstation;198.18.30.20;-;Ubuntu 24.04;moyenne;1;none;true;actif;Poste administrateur maitre (Workspace Git)
+pbs-dr-01;site-dr;pbs;198.18.40.10;22;Proxmox BS 3;haute;3;pbs;false;actif;Serveur de sauvegarde hors site (Site DR)
+cloud-web-01;site-cloud;vm;198.18.120.10;22;Ubuntu 24.04;haute;1;cloud-tar;false;actif;Serveur web statique et jobs planifies
+cloud-mon-01;site-cloud;vm;198.18.120.20;22;Debian 12;critique;3;cloud-tar;false;actif;Supervision 24/7 (Uptime Kuma et Ntfy)
+siem-dr-01;site-dr;vm;198.18.40.20;22;Ubuntu 24.04;moyenne;2;pve-snapshot;false;planifie;Futur serveur SIEM/SOAR de centralisation

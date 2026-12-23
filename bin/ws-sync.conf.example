@@ -1,0 +1,32 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : ws-sync.conf
+# Description  : Variables de configuration pour le script ws-sync.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      ws-sync.conf           #
+# ------------------------------------ #
+
+WORKSPACE_ROOT="/workspace"
+INFRA_OPS_DIR="$WORKSPACE_ROOT/core/infra-ops"
+VAULT_API="$INFRA_OPS_DIR/deployments/forgejo-api.vault.env"
+DIR_RAM="/dev/shm"
+
+FORGEJO_API_URL="https://forge.acme.example/forgejo/api/v1"
+FORGEJO_SSH_BASE="ssh://forgejo@forge.acme.example"
+
+# Passer a "true" si SSOwat bloque GET sur /forgejo/api/v1/version
+USE_SSH_TUNNEL="false"
+YNH_SSH_ALIAS="ynh"
+TUNNEL_LOCAL_PORT="16000"
+
+AGENTS_SRC="$WORKSPACE_ROOT/core/smart-cmdb/AGENTS.md"
+AGENTS_DEST="$WORKSPACE_ROOT/AGENTS.md"
+
+VAULT_CLIENT="$INFRA_OPS_DIR/tools/vault-pass-client.bash"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

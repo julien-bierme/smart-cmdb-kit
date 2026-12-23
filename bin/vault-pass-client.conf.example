@@ -1,0 +1,21 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : vault-pass-client.conf
+# Description  : Configuration du lecteur de cles vault-pass-client.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      vault-pass-client.conf #
+# ------------------------------------ #
+
+CRYPTOMATOR_MNT="$HOME/.local/share/Cryptomator/mnt/Encrypted Vault"
+CRYPTOMATOR_VAULT_DIR="$CRYPTOMATOR_MNT/Vault-Ansible"
+VAULT_FILE_INFRA="infra.pass"
+VAULT_FILE_ADMIN="admin.pass"
+PI_VAULT_PASS_FILE="/etc/ansible/.vault_pass"
+CLE_DEFAUT="infra"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

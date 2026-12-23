@@ -1,0 +1,38 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : proj-new.conf
+# Description  : Variables de configuration pour le script proj-new.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      proj-new.conf          #
+# ------------------------------------ #
+
+WORKSPACE_ROOT="/workspace"
+INFRA_OPS_DIR="$WORKSPACE_ROOT/core/infra-ops"
+SMART_CMDB_DIR="$WORKSPACE_ROOT/core/smart-cmdb"
+VAULT_API="$INFRA_OPS_DIR/deployments/forgejo-api.vault.env"
+DIR_RAM="/dev/shm"
+
+CSV_INVENTORY="$SMART_CMDB_DIR/10_INFRA_DATA/inventory.csv"
+CSV_DEPLOY="$INFRA_OPS_DIR/deployments/deploy-map.csv"
+MACHINES_DIR="$SMART_CMDB_DIR/20_INFRA_DOCS/machines"
+PROJETS_IT_DIR="$SMART_CMDB_DIR/30_PROJETS/it"
+SSOT_SCRIPT="$SMART_CMDB_DIR/00_SYSTEM/scripts/ssot-gen.bash"
+
+FORGEJO_API_URL="https://forge.acme.example/forgejo/api/v1"
+FORGEJO_SSH_BASE="ssh://forgejo@forge.acme.example"
+USE_SSH_TUNNEL="false"
+YNH_SSH_ALIAS="ynh"
+TUNNEL_LOCAL_PORT="16000"
+
+# Modele Pipeline A copie uniquement pour les projets --public
+PIPELINE_A_SRC="$WORKSPACE_ROOT/linux/first-project/.forgejo/workflows"
+PIPELINE_A_FILE="$PIPELINE_A_SRC/publish-public.yml"
+
+VAULT_CLIENT="$INFRA_OPS_DIR/tools/vault-pass-client.bash"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

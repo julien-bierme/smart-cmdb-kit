@@ -1,0 +1,17 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : sync-drive.conf
+# Description  : Variables par defaut pour le script sync-drive.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      sync-drive.conf        #
+# ------------------------------------ #
+
+RCLONE_REMOTE="gdrive"
+EXCLURE_DIRS=".git .forgejo .mirror_stage"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

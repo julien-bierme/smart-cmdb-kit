@@ -1,0 +1,22 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : main.yml
+# Description  : Variables par defaut du role Ansible baseline_shell.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      main.yml               #
+# ------------------------------------ #
+
+---
+# Comptes cibles sur chaque machine Linux (adapter en host_vars si besoin)
+BASELINE_USERS:
+  - admin
+
+# Teinte du prompt PS1 : "internal" (vert/cyan) ou "public" (orange/jaune OCI)
+BASELINE_PROMPT_ENV: "internal"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

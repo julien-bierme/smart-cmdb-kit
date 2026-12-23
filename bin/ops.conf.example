@@ -1,0 +1,38 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : ops.conf
+# Description  : Variables de configuration pour le cockpit ops.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      ops.conf               #
+# ------------------------------------ #
+
+WORKSPACE_ROOT="/workspace"
+INFRA_OPS_DIR="$WORKSPACE_ROOT/core/infra-ops"
+SMART_CMDB_DIR="$WORKSPACE_ROOT/core/smart-cmdb"
+TOOLS_DIR="$INFRA_OPS_DIR/tools"
+
+CSV_INVENTORY="$SMART_CMDB_DIR/10_INFRA_DATA/inventory.csv"
+CSV_DEPLOY="$INFRA_OPS_DIR/deployments/deploy-map.csv"
+DRIFT_REPORT="$SMART_CMDB_DIR/10_INFRA_DATA/generated/drift-report.md"
+GUIDES_DIR="$SMART_CMDB_DIR/00_SYSTEM/guides"
+SSOT_SCRIPT="$SMART_CMDB_DIR/00_SYSTEM/scripts/ssot-gen.bash"
+
+# Repertoire des cles dans le volume Cryptomator monte a la demande (PC)
+CRYPTOMATOR_MNT="$HOME/.local/share/Cryptomator/mnt/Encrypted Vault"
+CRYPTOMATOR_VAULT_DIR="$CRYPTOMATOR_MNT/Vault-Ansible"
+VAULT_CLIENT="$TOOLS_DIR/vault-pass-client.bash"
+VAULT_FILE_INFRA="infra.pass"
+VAULT_FILE_ADMIN="admin.pass"
+
+# Fichier fixe utilise uniquement sur le controleur (chmod 400)
+PI_VAULT_PASS_FILE="/etc/ansible/.vault_pass"
+
+DIR_RAM="/dev/shm"
+ORGS_DISPO="linux windows network-sec web core"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

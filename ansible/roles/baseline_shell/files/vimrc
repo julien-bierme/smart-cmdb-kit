@@ -1,0 +1,26 @@
+"
+" Auteur       : Julien Bierme
+" Fichier      : vimrc
+" Description  : Configuration Vim unifiee (baseline_shell v1).
+"
+""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""""
+
+" ------------------------------------ "
+"    DEBUT      vimrc                  "
+" ------------------------------------ "
+
+set nocompatible
+set mouse=
+set number
+syntax on
+set tabstop=2
+set shiftwidth=2
+set expandtab
+set autoindent
+set incsearch
+set hlsearch
+set encoding=utf-8
+
+" ---------------------------------------------------------------------------- "
+"                                    FIN                                       "
+" ---------------------------------------------------------------------------- "

@@ -1,0 +1,29 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : ssot-gen.conf
+# Description  : Variables de configuration pour le script ssot-gen.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      ssot-gen.conf          #
+# ------------------------------------ #
+
+WORKSPACE_ROOT="/workspace"
+SMART_CMDB_DIR="$WORKSPACE_ROOT/core/smart-cmdb"
+INFRA_OPS_DIR="$WORKSPACE_ROOT/core/infra-ops"
+
+CSV_INVENTORY="$SMART_CMDB_DIR/10_INFRA_DATA/inventory.csv"
+CSV_FLOWS="$SMART_CMDB_DIR/10_INFRA_DATA/network-flows.csv"
+CSV_DEPLOY="$INFRA_OPS_DIR/deployments/deploy-map.csv"
+
+DIR_GENERATED="$SMART_CMDB_DIR/10_INFRA_DATA/generated"
+DIR_MACHINES="$SMART_CMDB_DIR/20_INFRA_DOCS/machines"
+DIR_PROJETS_IT="$SMART_CMDB_DIR/30_PROJETS/it"
+
+FICHIER_TOPO="$DIR_GENERATED/topo-sites.md"
+FICHIER_FLUX="$DIR_GENERATED/flux-par-projet.md"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

@@ -1,0 +1,21 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : baseline-shell.yml
+# Description  : Applique le role baseline_shell v1 sur le parc Linux.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      baseline-shell.yml     #
+# ------------------------------------ #
+
+---
+- name: Deploiement du socle baseline_shell v1
+  hosts: linux_hosts
+  become: true
+  roles:
+    - role: baseline_shell
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

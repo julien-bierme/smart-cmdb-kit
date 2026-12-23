@@ -1,0 +1,37 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : drift-check.conf
+# Description  : Variables de configuration pour le script drift-check.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      drift-check.conf       #
+# ------------------------------------ #
+
+WORKSPACE_ROOT="/workspace"
+INFRA_OPS_DIR="$WORKSPACE_ROOT/core/infra-ops"
+SMART_CMDB_DIR="$WORKSPACE_ROOT/core/smart-cmdb"
+
+CSV_INVENTORY="$SMART_CMDB_DIR/10_INFRA_DATA/inventory.csv"
+CSV_FLOWS="$SMART_CMDB_DIR/10_INFRA_DATA/network-flows.csv"
+VAULT_TARGETS="$INFRA_OPS_DIR/deployments/targets.vault.csv"
+SYNC_TARGET_SCRIPT="$INFRA_OPS_DIR/tools/sync-target.bash"
+SNAPSHOTS_DIR="$INFRA_OPS_DIR/snapshots"
+FICHIER_RAPPORT="$SMART_CMDB_DIR/10_INFRA_DATA/generated/drift-report.md"
+
+DIR_RAM="/dev/shm"
+MAX_SNAPSHOT_JOURS=30
+SSH_TIMEOUT_SEC=5
+
+# Sur controlleur uniquement : "/etc/ansible/.vault_pass" (laisser vide sur pc)
+VAULT_PASS_FILE=""
+
+# Ports d'ecoute systeme a ignorer (separes par des espaces, ex: "68")
+PORTS_IGNORES=""
+
+VAULT_CLIENT="$INFRA_OPS_DIR/tools/vault-pass-client.bash"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

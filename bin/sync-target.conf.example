@@ -1,0 +1,21 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : sync-target.conf
+# Description  : Variables de configuration pour le script sync-target.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      sync-target.conf       #
+# ------------------------------------ #
+
+WORKSPACE_ROOT="/workspace"
+INFRA_OPS_DIR="$WORKSPACE_ROOT/core/infra-ops"
+CSV_DEPLOY="$INFRA_OPS_DIR/deployments/deploy-map.csv"
+VAULT_TARGETS="$INFRA_OPS_DIR/deployments/targets.vault.csv"
+DIR_RAM="/dev/shm"
+VAULT_CLIENT="$SCRIPT_DIR/vault-pass-client.bash"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

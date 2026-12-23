@@ -1,0 +1,104 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : common.sh.j2
+# Description  : Alias, fonctions et PS1 communs (baseline_shell v1).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      common.sh.j2           #
+# ------------------------------------ #
+
+# Ne rien executer en shell non interactif
+case "$-" in
+  *i*) ;;
+  *) return ;;
+esac
+
+# ---------------------------------------------------------------------------- #
+# Initialisation                                                               #
+# ---------------------------------------------------------------------------- #
+
+HISTCONTROL="ignoreboth"
+HISTSIZE=5000
+HISTFILESIZE=10000
+PROMPT_ENV="{{ BASELINE_PROMPT_ENV }}"
+
+# Code couleur PS1 selon criticite (rouge root, orange public/cloud, vert LAN)
+if [ "$(id -u)" -eq 0 ]
+then
+  PS1='\[\033[01;31m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]# '
+elif [ "$PROMPT_ENV" = "public" ]
+then
+  PS1='\[\033[01;33m\]\u@\h\[\033[00m\]:\[\033[01;36m\]\w\[\033[00m\]\$ '
+else
+  PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;36m\]\w\[\033[00m\]\$ '
+fi
+
+# ---------------------------------------------------------------------------- #
+# Fonctions                                                                    #
+# ---------------------------------------------------------------------------- #
+
+# @description Cree un repertoire et s'y deplace immediatement.
+# @arg $1 string Chemin du repertoire a creer.
+# @stdout Aucun.
+# @exitcode 0 Si la creation et le deplacement reussissent.
+# @example mkcd /tmp/test
+FN_MKCD()
+{
+  if [ -z "$1" ]
+  then
+    echo "Usage : mkcd <dossier>" >&2
+    return 64
+  fi
+  mkdir -p "$1" && cd "$1"
+}
+
+# @description Affiche les 50 dernieres lignes de journal d'une unite systemd.
+# @arg $1 string Nom du service ou timer systemd.
+# @stdout Sortie journalctl sans pagination.
+# @exitcode 0 Si la lecture reussit.
+# @example jlog nginx.service
+FN_JLOG()
+{
+  if [ -z "$1" ]
+  then
+    echo "Usage : jlog <unite-systemd>" >&2
+    return 64
+  fi
+  journalctl -u "$1" -n 50 --no-pager
+}
+
+# ---------------------------------------------------------------------------- #
+# Traitement principal                                                         #
+# ---------------------------------------------------------------------------- #
+
+# Navigation et stockage
+alias ll='ls -alFh --color=auto'
+alias la='ls -AF --color=auto'
+alias ..='cd ..'
+alias dfh='df -hT -x tmpfs -x devtmpfs'
+alias duh='du -h --max-depth=1 | sort -h'
+alias mkcd='FN_MKCD'
+
+# Reseau et diagnostic
+alias ports='ss -tulpn'
+alias ipa='ip -br -c a'
+alias routes='ip -c route'
+alias myip='curl -sS --max-time 5 https://ifconfig.me/ip; echo'
+
+# Systeme et journaux
+alias jerr='journalctl -p err -b --no-pager'
+alias jlog='FN_JLOG'
+alias st='systemctl status'
+alias sfail='systemctl --failed'
+
+# Git et environnement
+alias gs='git status -sb'
+alias gd='git diff'
+alias gl='git log --oneline -n 15'
+alias reload='source ~/.bashrc'
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

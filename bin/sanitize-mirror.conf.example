@@ -1,0 +1,24 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : sanitize-mirror.conf
+# Description  : Configuration par defaut pour sanitize-mirror.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT   sanitize-mirror.conf      #
+# ------------------------------------ #
+
+SRC_DEFAULT="/workspace/core/smart-cmdb"
+ANON_INTERNE_DEFAULT="true"
+
+# Liste blanche stricte (Default-Deny) pour smart-cmdb-mirror
+ALLOWLIST_FILES="AGENTS_GEMINI.md 00_SYSTEM/normes-code-doc.md"
+ALLOWLIST_PROCS="proc-done.md proc-retrodoc.md proc-new-machine.md"
+ALLOWLIST_PROCS="$ALLOWLIST_PROCS proc-decommission.md proc-release-public.md"
+ALLOWLIST_PROCS="$ALLOWLIST_PROCS proc-postmortem.md"
+ALLOWLIST_DIRS="00_SYSTEM/templates/it 10_INFRA_DATA 20_INFRA_DOCS 30_PROJETS/it"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

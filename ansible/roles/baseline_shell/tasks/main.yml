@@ -1,0 +1,89 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : main.yml
+# Description  : Deploiement modulaire .bashrc.d et .vimrc (baseline_shell v1).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      main.yml               #
+# ------------------------------------ #
+
+---
+- name: Recuperer les infos des comptes cibles presents
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item }}"
+    fail_key: false
+  loop: "{{ BASELINE_USERS }}"
+  register: BASELINE_PASSWD
+
+- name: Construire la liste des comptes existants
+  ansible.builtin.set_fact:
+    BASELINE_ACTIVE_USERS: >-
+      {{
+        BASELINE_PASSWD.results
+        | selectattr('ansible_facts.getent_passwd', 'defined')
+        | map(attribute='item')
+        | list
+      }}
+
+- name: Creer le dossier ~/.bashrc.d pour chaque compte
+  ansible.builtin.file:
+    path: "{{ getent_passwd[item][4] }}/.bashrc.d"
+    state: directory
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0700"
+  loop: "{{ BASELINE_ACTIVE_USERS }}"
+
+- name: Deployer ~/.bashrc.d/common.sh (gere par Ansible)
+  ansible.builtin.template:
+    src: common.sh.j2
+    dest: "{{ getent_passwd[item][4] }}/.bashrc.d/common.sh"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0644"
+  loop: "{{ BASELINE_ACTIVE_USERS }}"
+
+- name: Initialiser ~/.bashrc.d/local.sh sans jamais l'ecraser
+  ansible.builtin.copy:
+    content: "# Personnalisations locales a cet hote (non gere par Ansible)\n"
+    dest: "{{ getent_passwd[item][4] }}/.bashrc.d/local.sh"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0644"
+    force: false
+  loop: "{{ BASELINE_ACTIVE_USERS }}"
+
+- name: Charger common.sh et local.sh depuis ~/.bashrc
+  ansible.builtin.blockinfile:
+    path: "{{ getent_passwd[item][4] }}/.bashrc"
+    create: true
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK : baseline_shell"
+    block: |
+      if [ -f "$HOME/.bashrc.d/common.sh" ]
+      then
+        source "$HOME/.bashrc.d/common.sh"
+      fi
+      if [ -f "$HOME/.bashrc.d/local.sh" ]
+      then
+        source "$HOME/.bashrc.d/local.sh"
+      fi
+  loop: "{{ BASELINE_ACTIVE_USERS }}"
+
+- name: Deployer ~/.vimrc unifie
+  ansible.builtin.copy:
+    src: vimrc
+    dest: "{{ getent_passwd[item][4] }}/.vimrc"
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0644"
+  loop: "{{ BASELINE_ACTIVE_USERS }}"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

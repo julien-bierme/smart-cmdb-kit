@@ -22,7 +22,7 @@ on:
 
 jobs:
   verify-and-mirror:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     steps:
       - name: Checkout local via loopback Forgejo
         shell: bash

@@ -64,6 +64,8 @@ REMOTE_TMP=""
 NB_TRAITES=0
 NB_ECARTS=0
 
+MODE_ONLY_MISSING=0
+
 # ---------------------------------------------------------------------------- #
 # Fonctions                                                                    #
 # ---------------------------------------------------------------------------- #
@@ -173,7 +175,7 @@ FN_CHARGER_TARGETS()
 # @stdout Aucun.
 # @exitcode 0 Si la machine est trouvee.
 # @exitcode 66 Si la machine est absente de targets.vault.csv.
-# @example FN_RESOUDRE_CIBLE "cloud-web-01"
+# @example FN_RESOUDRE_CIBLE "oci-juliensrv"
 FN_RESOUDRE_CIBLE()
 {
   LIGNE_T=$(awk -F';' -v M="$1" 'NR > 1 && $1 == M { print $0 }' \
@@ -203,7 +205,7 @@ FN_RESOUDRE_CIBLE()
 # @stdout Aucun.
 # @exitcode 0 Si le fichier source est pret dans SRC_LOCAL.
 # @exitcode 66 Si le fichier source est introuvable.
-# @example FN_PREPARER_SOURCE "repo" "linux/first-project/src/script.sh"
+# @example FN_PREPARER_SOURCE "repo" "linux/btc-script/src/script.sh"
 FN_PREPARER_SOURCE()
 {
   if [ "$1" = "repo" ]
@@ -255,9 +257,23 @@ FN_NORM_DROITS()
 # @arg $6 string droits octaux.
 # @stdout Statut OK ou DERIVE de la cible.
 # @exitcode 0 Toujours.
-# @example FN_ACTION_DIFF "cloud-web-01" "repo" "src" "/opt/a" "root:root" "0750"
+# @example FN_ACTION_DIFF "oci-juliensrv" "repo" "src" "/opt/a" "root:root" "0750"
 FN_ACTION_DIFF()
 {
+  if [ "$2" = "repo" ]
+  then
+    CHEMIN_TEST="$WORKSPACE_ROOT/$3"
+  else
+    CHEMIN_TEST="$INFRA_OPS_DIR/$3"
+  fi
+
+  if [ ! -f "$CHEMIN_TEST" ]
+  then
+    echo "[ABSENT LOCAL] $1 : $3 (pret pour pull --only-missing)"
+    NB_ECARTS=$((NB_ECARTS + 1))
+    return $EX_OK
+  fi
+
   FN_RESOUDRE_CIBLE "$1"
   FN_PREPARER_SOURCE "$2" "$3"
   HASH_LOCAL=$(sha256sum "$SRC_LOCAL" | awk '{ print $1 }')
@@ -317,7 +333,7 @@ FN_ACTION_DIFF()
 # @stdout Statut du deploiement.
 # @exitcode 0 Si le deploiement reussit.
 # @exitcode 74 Si le transfert ou l'installation echoue.
-# @example FN_ACTION_PUSH "cloud-web-01" "repo" "src" "/opt/a" "root:root" "0750" "none"
+# @example FN_ACTION_PUSH "oci-juliensrv" "repo" "src" "/opt/a" "root:root" "0750" "none"
 FN_ACTION_PUSH()
 {
   FN_RESOUDRE_CIBLE "$1"
@@ -375,15 +391,9 @@ FN_ACTION_PUSH()
 # @stdout Statut du rapatriement.
 # @exitcode 0 Si le rapatriement reussit.
 # @exitcode 74 Si la lecture distante echoue.
-# @example FN_ACTION_PULL "cloud-web-01" "infra" "configs/a.conf" "/etc/a.conf"
+# @example FN_ACTION_PULL "oci-juliensrv" "infra" "configs/a.conf" "/etc/a.conf"
 FN_ACTION_PULL()
 {
-  if [ "$2" = "vault" ]
-  then
-    echo "[IGNORE] Pull interdit pour type vault (NTFS) : $3"
-    return $EX_OK
-  fi
-
   if [ "$2" = "repo" ]
   then
     DEST_LOCAL="$WORKSPACE_ROOT/$3"
@@ -391,9 +401,29 @@ FN_ACTION_PULL()
     DEST_LOCAL="$INFRA_OPS_DIR/$3"
   fi
 
+  if [ $MODE_ONLY_MISSING -eq 1 ] && [ -f "$DEST_LOCAL" ]
+  then
+    echo "[EXISTE] $DEST_LOCAL (ignore par --only-missing)"
+    return $EX_OK
+  fi
+
+  if [ "$2" = "vault" ] && [ $MODE_ONLY_MISSING -eq 0 ]
+  then
+    echo "[IGNORE] Pull interdit pour type vault sans --only-missing : $3"
+    return $EX_OK
+  fi
+
   if [ $MODE_DRY_RUN -eq 1 ]
   then
-    echo "[DRY-RUN] PULL $1:$4 -> $DEST_LOCAL"
+    if [ "$2" = "vault" ]
+    then
+      echo "[DRY-RUN] INIT PULL + CHIFFREMENT VAULT $1:$4 -> $DEST_LOCAL"
+    elif [ ! -f "$DEST_LOCAL" ]
+    then
+      echo "[DRY-RUN] INIT PULL (nouveau) $1:$4 -> $DEST_LOCAL"
+    else
+      echo "[DRY-RUN] PULL (ecrasement) $1:$4 -> $DEST_LOCAL"
+    fi
     return $EX_OK
   fi
 
@@ -410,7 +440,22 @@ FN_ACTION_PULL()
   fi
 
   mkdir -p "$(dirname "$DEST_LOCAL")"
+
+  if [ "$2" = "vault" ]
+  then
+    if ! OPS_VAULT_KEY="infra" ansible-vault encrypt \
+      --vault-password-file "$VAULT_CLIENT" \
+      --output "$DEST_LOCAL" "$TMP_PULL" >/dev/null 2>&1
+    then
+      FN_ANOMALIE $EX_DATAERR "Echec chiffrement vault : $DEST_LOCAL"
+    fi
+    rm -f "$TMP_PULL"
+    echo "[PULL VAULT OK] $1:$4 -> $DEST_LOCAL (chiffre depuis RAM)"
+    return $EX_OK
+  fi
+
   cp -f "$TMP_PULL" "$DEST_LOCAL"
+  rm -f "$TMP_PULL"
   echo "[PULL OK] $1:$4 -> $DEST_LOCAL"
 }
 
@@ -437,6 +482,11 @@ do
     MODE_DRY_RUN=1
     continue
   fi
+  if [ "$ARG" = "--only-missing" ]
+  then
+    MODE_ONLY_MISSING=1
+    continue
+  fi
   if [ -z "$ACTION" ]
   then
     ACTION="$ARG"
@@ -456,9 +506,13 @@ then
   FN_ANOMALIE $EX_USAGE "Action attendue : push, pull ou diff."
 fi
 
-if [ "$ACTION" != "diff" ] && [ -z "$FILTRE" ]
+if [ "$ACTION" = "push" ] && [ -z "$FILTRE" ]
 then
-  FN_ANOMALIE $EX_USAGE "Specifiez un projet ou une machine pour $ACTION."
+  FN_ANOMALIE $EX_USAGE "Specifiez un projet ou une machine pour push."
+fi
+if [ "$ACTION" = "pull" ] && [ -z "$FILTRE" ] && [ $MODE_ONLY_MISSING -eq 0 ]
+then
+  FN_ANOMALIE $EX_USAGE "Specifiez une cible pour pull (ou utilisez --only-missing)."
 fi
 
 FN_VERIFIER_DEPS "$LISTE_DEPS"

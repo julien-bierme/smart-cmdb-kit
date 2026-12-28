@@ -11,6 +11,9 @@
 
 RCLONE_REMOTE="gdrive"
 EXCLURE_DIRS=".git .forgejo .mirror_stage"
+CACHE_DIR="${HOME:-/tmp}/.cache/sync-drive"
+RCLONE_TRANSFERS="4"
+RCLONE_CHECKERS="8"
 
 # ---------------------------------------------------------------------------- #
 #                                    FIN                                       #

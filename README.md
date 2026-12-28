@@ -131,7 +131,7 @@ smart-cmdb-kit/
 │   ├── security-model.md        # Modele de menaces, 2 cles Vault, sas Fail-Closed
 │   └── workflow-guide.md        # Chaines operationnelles A/B et rituels (/done, /retrodoc...)
 ├── bin/                         # Scripts CLI generiques + modeles .conf.example
-├── ansible/                     # Role baseline_shell v1 + playbook pret a l'emploi
+├── ansible/                     # Role baseline_shell v2 + playbook pret a l'emploi
 ├── ci-templates/                # Modeles Forgejo Actions (Pipeline A et Pipeline B)
 ├── vault-starter/               # Kit d'amorcage Obsidian (templates IT, procedures, AGENTS)
 └── examples/                    # Jeu de donnees fictif "acme-lab" + Mermaid pre-generes

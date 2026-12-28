@@ -175,7 +175,7 @@ FN_CHARGER_TARGETS()
 # @stdout Aucun.
 # @exitcode 0 Si la machine est trouvee.
 # @exitcode 66 Si la machine est absente de targets.vault.csv.
-# @example FN_RESOUDRE_CIBLE "oci-juliensrv"
+# @example FN_RESOUDRE_CIBLE "machine"
 FN_RESOUDRE_CIBLE()
 {
   LIGNE_T=$(awk -F';' -v M="$1" 'NR > 1 && $1 == M { print $0 }' \
@@ -257,7 +257,7 @@ FN_NORM_DROITS()
 # @arg $6 string droits octaux.
 # @stdout Statut OK ou DERIVE de la cible.
 # @exitcode 0 Toujours.
-# @example FN_ACTION_DIFF "oci-juliensrv" "repo" "src" "/opt/a" "root:root" "0750"
+# @example FN_ACTION_DIFF "machine" "repo" "src" "/opt/a" "root:root" "0750"
 FN_ACTION_DIFF()
 {
   if [ "$2" = "repo" ]
@@ -333,7 +333,7 @@ FN_ACTION_DIFF()
 # @stdout Statut du deploiement.
 # @exitcode 0 Si le deploiement reussit.
 # @exitcode 74 Si le transfert ou l'installation echoue.
-# @example FN_ACTION_PUSH "oci-juliensrv" "repo" "src" "/opt/a" "root:root" "0750" "none"
+# @example FN_ACTION_PUSH "machine" "repo" "src" "/opt/a" "root:root" "0750" "none"
 FN_ACTION_PUSH()
 {
   FN_RESOUDRE_CIBLE "$1"
@@ -391,7 +391,7 @@ FN_ACTION_PUSH()
 # @stdout Statut du rapatriement.
 # @exitcode 0 Si le rapatriement reussit.
 # @exitcode 74 Si la lecture distante echoue.
-# @example FN_ACTION_PULL "oci-juliensrv" "infra" "configs/a.conf" "/etc/a.conf"
+# @example FN_ACTION_PULL "machine" "infra" "configs/a.conf" "/etc/a.conf"
 FN_ACTION_PULL()
 {
   if [ "$2" = "repo" ]

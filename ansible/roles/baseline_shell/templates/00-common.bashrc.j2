@@ -25,7 +25,21 @@ INFRA_SHELL_LOADED=1
 CUR_USER=$(id -un)
 CUR_UID=$(id -u)
 SH_LIB="/usr/local/lib/sh/common.sh"
-PROMPT_ENV="${PROMPT_ENV:-}"
+# Dans Initialisation :
+PROMPT_ENV="${PROMPT_ENV:-{{ BASELINE_PROMPT_ENV }}}"
+NOHIST_USERS="{{ BASELINE_SHELL_NOHIST_USERS | join(' ') }}"
+
+FN_IS_NOHIST_USER()
+{
+  for NH_U in $NOHIST_USERS
+  do
+    if [ "$CUR_USER" = "$NH_U" ]
+    then
+      return 0
+    fi
+  done
+  return 1
+}
 
 # Couleurs ANSI pour PS1 (delimiteurs \[ \] obligatoires pour le calcul ligne)
 C_RESET='\[\033[00m\]'
@@ -72,8 +86,8 @@ FN_BUILD_PROMPT()
 {
   LAST_RC=$?
 
-  # Sauvegarde immediate de l'historique sauf pour julien
-  if [ "$CUR_USER" != "julien" ]
+  # Sauvegarde immediate de l'historique sauf pour no-histuser 
+  if ! FN_IS_NOHIST_USER
   then
     history -a
   fi
@@ -84,6 +98,15 @@ FN_BUILD_PROMPT()
   then
     ERR_TAG="${C_RED}[ERR:${LAST_RC}]${C_RESET} "
   fi
+
+  # Indicateur de jobs en arriere-plan dans FN_BUILD_PROMPT
+  BG_COUNT=$(jobs -p | wc -l)
+  BG_TAG=""
+  if [ "$BG_COUNT" -gt 0 ]
+  then
+    BG_TAG="${C_YELLOW}[BG:${BG_COUNT}]${C_RESET} "
+  fi
+
 
   # Tag d'environnement optionnel (defini dans 99-local.bashrc)
   ENV_TAG=""
@@ -124,7 +147,7 @@ FN_BUILD_PROMPT()
     SYM_SEG="\$"
   fi
 
-  PS1="${ERR_TAG}${ENV_TAG}${CHROOT_TAG}${USER_HOST}:${PATH_SEG}${GIT_TAG}${SYM_SEG} "
+  PS1="${ERR_TAG}${BG_TAG}${ENV_TAG}${CHROOT_TAG}${USER_HOST}:${PATH_SEG}${GIT_TAG}${SYM_SEG} "
 
   # Titre dynamique pour les terminaux xterm/rxvt
   case "$TERM" in
@@ -138,8 +161,8 @@ FN_BUILD_PROMPT()
 # Traitement principal                                                         #
 # ---------------------------------------------------------------------------- #
 
-# Gestion de l'historique (0 strict pour julien, complet pour les autres)
-if [ "$CUR_USER" = "julien" ]
+# Gestion de l'historique (0 strict pour nohist-user, complet pour les autres)
+if FN_IS_NOHIST_USER
 then
   HISTSIZE=0
   HISTFILESIZE=0
@@ -232,13 +255,6 @@ export SYSTEMD_LESS="FRXMK"
 # Correction auto des noms de dossiers a la completion
 shopt -s dirspell 2>/dev/null
 
-# Indicateur de jobs en arriere-plan dans FN_BUILD_PROMPT
-BG_COUNT=$(jobs -p | wc -l)
-BG_TAG=""
-if [ "$BG_COUNT" -gt 0 ]
-then
-  BG_TAG="${C_YELLOW}[BG:${BG_COUNT}]${C_RESET} "
-fi
 
 # Alerte silencieuse si un service systemd est en echec a la connexion SSH
 if [ -n "$SSH_CONNECTION" ] && [ "${SHLVL:-1}" -eq 1 ] && command -v systemctl >/dev/null 2>&1

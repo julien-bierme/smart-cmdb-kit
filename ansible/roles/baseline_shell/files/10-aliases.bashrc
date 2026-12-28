@@ -278,7 +278,7 @@ FN_CERTFILE()
 # @arg $3 int Timeout en secondes (defaut: 3).
 # @stdout Statut OPEN ou CLOSED.
 # @exitcode 0 Si le port repond, 1 sinon.
-# @example portcheck IP 
+# @example portcheck 10.0.0.1 22
 FN_PORTCHECK()
 {
   if [ -z "$1" ] || [ -z "$2" ]

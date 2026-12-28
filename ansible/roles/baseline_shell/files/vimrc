@@ -76,40 +76,40 @@ endif
 " F2 affiche les chiffres
 nnoremap <F2> :set number!<CR>
 
-" Ligne repère à 80 caractères
+" Ligne repere a 80 caracteres
 set colorcolumn=80
 
-" Mettre en évidence la parenthèse / accolade correspondante quand tu fermes un bloc
+" Mettre en evidence la parenthese / accolade correspondante quand tu fermes un bloc
 set showmatch
 
-" Afficher les caractères invisibles
+" Afficher les caracteres invisibles
 set list
 set listchars=tab:>-,trail:.
 
-" Menu d'autocomplétion dans la barre de commande (: puis Tab)
+" Menu d'autocompletion dans la barre de commande (: puis Tab)
 set wildmenu
 set wildmode=longest:full,full
 set completeopt=menuone,longest
 
-" Garder 5 lignes de contexte au-dessus et en dessous du curseur lors du défilement
+" Garder 5 lignes de contexte au-dessus et en dessous du curseur lors du defilement
 set scrolloff=5
 
-" Effacer rapidement le surlignage de hlsearch avec double Échap
+" Effacer rapidement le surlignage de hlsearch avec double echap
 nnoremap <Esc><Esc> :nohlsearch<CR>
 
 " Historique d'annulation persistant
-if !isdirectory(expand('~/.vim/undodir'))
-  call mkdir(expand('~/.vim/undodir'), 'p', 0700)
-endif
-set undofile
-set undodir=~/.vim/undodir
+"if filewritable(expand('~')) == 2 && !isdirectory(expand('~/.vim/undodir'))
+"  call mkdir(expand('~/.vim/undodir'), 'p', 0700)
+"endif
+"set undofile
+"set undodir=~/.vim/undodir
 
-" Rouvrir automatiquement un fichier à la dernière ligne éditée
+" Rouvrir automatiquement un fichier a la derniere ligne editee
 if has('autocmd')
   autocmd BufReadPost * if line("'\"") > 1 && line("'\"") <= line("$") | execute "normal! g`\"" | endif
 endif
 
-" Ouverture naturelle des écrans partagés
+" Ouverture naturelle des ecrans partages
 set splitright
 set splitbelow
 

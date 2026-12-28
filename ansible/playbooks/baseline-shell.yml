@@ -10,7 +10,7 @@
 # ------------------------------------ #
 
 ---
-- name: Deploiement du socle baseline_shell v1
+- name: Deploiement du socle baseline_shell
   hosts: linux_hosts
   become: true
   roles:

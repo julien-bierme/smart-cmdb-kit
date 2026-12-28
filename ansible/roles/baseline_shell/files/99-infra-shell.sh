@@ -1,3 +1,4 @@
+#! /bin/bash
 #
 # Auteur       : Julien Bierme
 # Fichier      : 99-infra-shell.sh

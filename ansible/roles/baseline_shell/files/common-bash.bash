@@ -137,7 +137,7 @@ FN_UPPER()
 # @arg $3 int Timeout en secondes (defaut: 3).
 # @stdout Aucun.
 # @exitcode 0 Si le port est joignable, 1 sinon.
-# @example FN_CHECK_TCP 10.0.0.1 443 2
+# @example FN_CHECK_TCP IP 443 2
 FN_CHECK_TCP()
 {
   TCP_HOST="$1"

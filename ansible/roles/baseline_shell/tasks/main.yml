@@ -1,83 +1,231 @@
 #
 # Auteur       : Julien Bierme
-# Fichier      : main.yml
-# Description  : Deploiement modulaire .bashrc.d et .vimrc (baseline_shell v1).
+# Fichier      : tasks/main.yml
+# Description  : Deploie le socle shell global/local, vimrc et lib POSIX/Bash.
 #
 ################################################################################
 
 # ------------------------------------ #
-#    DEBUT      main.yml               #
+#    DEBUT      tasks/main.yml         #
 # ------------------------------------ #
 
 ---
-- name: Recuperer la table passwd complete de l'hote
+- name: Creer les repertoires systeme du socle shell
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ BASELINE_SHELL_BASHRC_DIR }}"
+    - "{{ BASELINE_SHELL_PROFILE_DIR }}"
+    - "{{ BASELINE_SHELL_LIB_DIR }}"
+    - "/etc/vim"
+
+- name: Deployer 00-common.bashrc global
+  ansible.builtin.template:
+    src: 00-common.bashrc.j2
+    dest: "{{ BASELINE_SHELL_BASHRC_DIR }}/00-common.bashrc"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "/bin/bash -n %s"
+
+- name: Deployer 10-aliases.bashrc global
+  ansible.builtin.copy:
+    src: 10-aliases.bashrc
+    dest: "{{ BASELINE_SHELL_BASHRC_DIR }}/10-aliases.bashrc"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "/bin/bash -n %s"
+
+- name: Initialiser 90-local.bashrc si absent sur la machine
+  ansible.builtin.copy:
+    src: 90-local.bashrc
+    dest: "{{ BASELINE_SHELL_BASHRC_DIR }}/90-local.bashrc"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+    validate: "/bin/bash -n %s"
+
+- name: Initialiser 99-local-aliases.bashrc si absent sur la machine
+  ansible.builtin.copy:
+    src: 99-local-aliases.bashrc
+    dest: "{{ BASELINE_SHELL_BASHRC_DIR }}/99-local-aliases.bashrc"
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+    validate: "/bin/bash -n %s"
+
+- name: Deployer 99-infra-shell.sh dans /etc/profile.d
+  ansible.builtin.copy:
+    src: 99-infra-shell.sh
+    dest: "{{ BASELINE_SHELL_PROFILE_DIR }}/99-infra-shell.sh"
+    owner: root
+    group: root
+    mode: "0644"
+    validate: "/bin/sh -n %s"
+
+- name: Deployer vimrc global pour tous les utilisateurs (root inclus)
+  ansible.builtin.copy:
+    src: vimrc
+    dest: /etc/vim/vimrc.local
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Deployer la bibliotheque POSIX common.sh
+  ansible.builtin.copy:
+    src: common.sh
+    dest: "{{ BASELINE_SHELL_LIB_DIR }}/common.sh"
+    owner: root
+    group: root
+    mode: "0755"
+    validate: "/bin/sh -n %s"
+
+- name: Deployer les extensions Bash common-bash.bash
+  ansible.builtin.copy:
+    src: common-bash.bash
+    dest: "{{ BASELINE_SHELL_LIB_DIR }}/common-bash.bash"
+    owner: root
+    group: root
+    mode: "0755"
+    validate: "/bin/bash -n %s"
+
+- name: Initialiser common-local.sh si absent sur la machine
+  ansible.builtin.copy:
+    src: common-local.sh
+    dest: "{{ BASELINE_SHELL_LIB_DIR }}/common-local.sh"
+    owner: root
+    group: root
+    mode: "0755"
+    force: false
+    validate: "/bin/sh -n %s"
+
+- name: Initialiser common-local-bash.bash si absent sur la machine
+  ansible.builtin.copy:
+    src: common-local-bash.bash
+    dest: "{{ BASELINE_SHELL_LIB_DIR }}/common-local-bash.bash"
+    owner: root
+    group: root
+    mode: "0755"
+    force: false
+    validate: "/bin/bash -n %s"
+
+- name: Injecter le chargeur /etc/bashrc.d dans /etc/skel/.bashrc
+  ansible.builtin.blockinfile:
+    path: /etc/skel/.bashrc
+    marker: "# {mark} INFRA SHELL"
+    marker_begin: "BEGIN"
+    marker_end: "END"
+    insertafter: EOF
+    create: true
+    owner: root
+    group: root
+    mode: "0644"
+    block: |
+      for INFRA_RC in {{ BASELINE_SHELL_BASHRC_DIR }}/*.bashrc
+      do
+        [ -r "$INFRA_RC" ] && . "$INFRA_RC"
+      done
+      unset INFRA_RC
+
+- name: Lire la base locale des utilisateurs (passwd)
   ansible.builtin.getent:
     database: passwd
 
-- name: Construire la liste des comptes cibles existants
-  ansible.builtin.set_fact:
-    BASELINE_ACTIVE_USERS: >-
-      {{
-        BASELINE_USERS
-        | select('in', ansible_facts.getent_passwd)
-        | list
-      }}
+- name: Verifier l'existence des repertoires home des comptes Bash
+  ansible.builtin.stat:
+    path: "{{ item.value[4] }}"
+  register: BASELINE_HOME_STATS
+  loop: "{{ ansible_facts.getent_passwd | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - item.value[5] in BASELINE_SHELL_VALID_SHELLS
+    - item.value[4] not in BASELINE_SHELL_EXCLUDED_HOMES
 
-- name: Creer le dossier ~/.bashrc.d pour chaque compte
-  ansible.builtin.file:
-    path: "{{ ansible_facts.getent_passwd[item][4] }}/.bashrc.d"
-    state: directory
-    owner: "{{ item }}"
-    group: "{{ item }}"
-    mode: "0700"
-  loop: "{{ BASELINE_ACTIVE_USERS }}"
-
-- name: Deployer ~/.bashrc.d/common.sh (gere par Ansible)
-  ansible.builtin.template:
-    src: common.sh.j2
-    dest: "{{ ansible_facts.getent_passwd[item][4] }}/.bashrc.d/common.sh"
-    owner: "{{ item }}"
-    group: "{{ item }}"
-    mode: "0644"
-  loop: "{{ BASELINE_ACTIVE_USERS }}"
-
-- name: Initialiser ~/.bashrc.d/local.sh sans jamais l'ecraser
-  ansible.builtin.copy:
-    content: "# Personnalisations locales a cet hote (non gere par Ansible)\n"
-    dest: "{{ ansible_facts.getent_passwd[item][4] }}/.bashrc.d/local.sh"
-    owner: "{{ item }}"
-    group: "{{ item }}"
-    mode: "0644"
-    force: false
-  loop: "{{ BASELINE_ACTIVE_USERS }}"
-
-- name: Charger common.sh et local.sh depuis ~/.bashrc
+- name: Injecter le chargeur /etc/bashrc.d dans tous les ~/.bashrc existants
   ansible.builtin.blockinfile:
-    path: "{{ ansible_facts.getent_passwd[item][4] }}/.bashrc"
+    path: "{{ item.item.value[4] }}/.bashrc"
+    marker: "# {mark} INFRA SHELL"
+    marker_begin: "BEGIN"
+    marker_end: "END"
+    insertafter: EOF
     create: true
-    owner: "{{ item }}"
-    group: "{{ item }}"
+    owner: "{{ item.item.key }}"
+    group: "{{ item.item.value[2] }}"
     mode: "0644"
-    marker: "# {mark} ANSIBLE MANAGED BLOCK : baseline_shell"
     block: |
-      if [ -f "$HOME/.bashrc.d/common.sh" ]
-      then
-        source "$HOME/.bashrc.d/common.sh"
-      fi
-      if [ -f "$HOME/.bashrc.d/local.sh" ]
-      then
-        source "$HOME/.bashrc.d/local.sh"
-      fi
-  loop: "{{ BASELINE_ACTIVE_USERS }}"
+      for INFRA_RC in {{ BASELINE_SHELL_BASHRC_DIR }}/*.bashrc
+      do
+        [ -r "$INFRA_RC" ] && . "$INFRA_RC"
+      done
+      unset INFRA_RC
+  loop: "{{ BASELINE_HOME_STATS.results }}"
+  loop_control:
+    label: "{{ item.item.key }} ({{ item.item.value[4] }}/.bashrc)"
+  when:
+    - not (item.skipped | default(false))
+    - item.stat.exists
+    - item.stat.isdir
 
-- name: Deployer ~/.vimrc unifie
-  ansible.builtin.copy:
-    src: vimrc
-    dest: "{{ ansible_facts.getent_passwd[item][4] }}/.vimrc"
-    owner: "{{ item }}"
-    group: "{{ item }}"
-    mode: "0644"
-  loop: "{{ BASELINE_ACTIVE_USERS }}"
+- name: Retirer l'ancien bloc baseline_shell v1 de ~/.bashrc
+  ansible.builtin.blockinfile:
+    path: "{{ item.item.value[4] }}/.bashrc"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK : baseline_shell"
+    state: absent
+  loop: "{{ BASELINE_HOME_STATS.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  when:
+    - BASELINE_SHELL_CLEANUP_LEGACY | bool
+    - not (item.skipped | default(false))
+    - item.stat.exists
+    - item.stat.isdir
+
+- name: Supprimer l'ancien ~/.bashrc.d/common.sh (migration v1)
+  ansible.builtin.file:
+    path: "{{ item.item.value[4] }}/.bashrc.d/common.sh"
+    state: absent
+  loop: "{{ BASELINE_HOME_STATS.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  when:
+    - BASELINE_SHELL_CLEANUP_LEGACY | bool
+    - not (item.skipped | default(false))
+    - item.stat.exists
+    - item.stat.isdir
+
+- name: Supprimer l'ancien ~/.vimrc individuel (migration v1)
+  ansible.builtin.file:
+    path: "{{ item.item.value[4] }}/.vimrc"
+    state: absent
+  loop: "{{ BASELINE_HOME_STATS.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  when:
+    - BASELINE_SHELL_CLEANUP_LEGACY | bool
+    - not (item.skipped | default(false))
+    - item.stat.exists
+    - item.stat.isdir
+
+- name: Purger ~/.bash_history pour les comptes sans historique
+  ansible.builtin.file:
+    path: "{{ item.item.value[4] }}/.bash_history"
+    state: absent
+  loop: "{{ BASELINE_HOME_STATS.results }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+  when:
+    - not (item.skipped | default(false))
+    - item.stat.exists
+    - item.stat.isdir
+    - item.item.key in BASELINE_SHELL_NOHIST_USERS
 
 # ---------------------------------------------------------------------------- #
 #                                    FIN                                       #

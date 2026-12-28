@@ -1,21 +1,39 @@
 #
 # Auteur       : Julien Bierme
-# Fichier      : main.yml
+# Fichier      : defaults/main.yml
 # Description  : Variables par defaut du role Ansible baseline_shell.
 #
 ################################################################################
 
 # ------------------------------------ #
-#    DEBUT      main.yml               #
+#    DEBUT      defaults/main.yml      #
 # ------------------------------------ #
 
 ---
-# Comptes cibles sur chaque machine Linux (adapter en host_vars si besoin)
-BASELINE_USERS:
-  - admin
+# Tag d'environnement affiche dans PS1 (ex: OCI, LAN, PROD; vide par defaut)
+BASELINE_PROMPT_ENV: ""
 
-# Teinte du prompt PS1 : "internal" (vert/cyan) ou "public" (orange/jaune OCI)
-BASELINE_PROMPT_ENV: "internal"
+# Chemins systeme cibles
+BASELINE_SHELL_BASHRC_DIR: "/etc/bashrc.d"
+BASELINE_SHELL_PROFILE_DIR: "/etc/profile.d"
+BASELINE_SHELL_LIB_DIR: "/usr/local/lib/sh"
+
+# Comptes avec historique desactive a 0 (ex: ["admin"])
+BASELINE_SHELL_NOHIST_USERS: []
+
+# Shells Bash eligibles pour l'injection blockinfile dans ~/.bashrc
+BASELINE_SHELL_VALID_SHELLS:
+  - "/bin/bash"
+  - "/usr/bin/bash"
+
+# Repertoires home systeme exclus par securite
+BASELINE_SHELL_EXCLUDED_HOMES:
+  - "/"
+  - "/nonexistent"
+  - "/dev/null"
+
+# Nettoyer l'ancien ~/.bashrc.d/common.sh (migration depuis baseline_shell v1)
+BASELINE_SHELL_CLEANUP_LEGACY: true
 
 # ---------------------------------------------------------------------------- #
 #                                    FIN                                       #

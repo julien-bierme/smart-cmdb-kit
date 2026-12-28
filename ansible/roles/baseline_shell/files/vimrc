@@ -9,17 +9,121 @@
 "    DEBUT      vimrc                  "
 " ------------------------------------ "
 
+let g:skip_defaults_vim = 1
 set nocompatible
-set mouse=
-set number
-syntax on
+set encoding=utf-8
+
+" Couleurs et coloration syntaxique
+if &term =~# 'xterm\|screen\|tmux'
+  set t_Co=256
+endif
+if has('syntax')
+  syntax enable
+endif
+if has('autocmd')
+  filetype on
+  filetype indent off
+endif
+
+" Indentation manuelle stricte (tab = 2 espaces, aucun autoindent)
 set tabstop=2
 set shiftwidth=2
+set softtabstop=2
 set expandtab
-set autoindent
+set noautoindent
+autocmd FileType * setlocal formatoptions-=c formatoptions-=r formatoptions-=o   
+if exists('+smartindent')
+  set nosmartindent
+endif
+if exists('+cindent')
+  set nocindent
+endif
+if exists('+indentexpr')
+  set indentexpr=
+endif
+
+" Recherche et affichage
 set incsearch
 set hlsearch
-set encoding=utf-8
+
+" Souris et copie vers le presse-papiers systeme
+set mouse=a
+if has('mouse_sgr')
+  set ttymouse=sgr
+endif
+
+function! FN_OSC52_YANK()
+  if v:event.operator ==# 'y'
+    let l:b64 = substitute(system('base64', join(v:event.regcontents, "\n")), '[\r\n]', '', 'g')
+    if v:shell_error == 0 && !empty(l:b64) && exists('*echoraw')
+      call echoraw("\<Esc>]52;c;" . l:b64 . "\x07")
+    endif
+  endif
+endfunction
+
+if exists('##TextYankPost')
+  augroup osc52_yank
+    autocmd!
+    autocmd TextYankPost * call FN_OSC52_YANK()
+  augroup END
+endif
+vnoremap <C-S-c> y
+vnoremap <C-c> y
+if has('clipboard')
+  set clipboard=unnamedplus
+endif
+
+" F2 affiche les chiffres
+nnoremap <F2> :set number!<CR>
+
+" Ligne repère à 80 caractères
+set colorcolumn=80
+
+" Mettre en évidence la parenthèse / accolade correspondante quand tu fermes un bloc
+set showmatch
+
+" Afficher les caractères invisibles
+set list
+set listchars=tab:>-,trail:.
+
+" Menu d'autocomplétion dans la barre de commande (: puis Tab)
+set wildmenu
+set wildmode=longest:full,full
+set completeopt=menuone,longest
+
+" Garder 5 lignes de contexte au-dessus et en dessous du curseur lors du défilement
+set scrolloff=5
+
+" Effacer rapidement le surlignage de hlsearch avec double Échap
+nnoremap <Esc><Esc> :nohlsearch<CR>
+
+" Historique d'annulation persistant
+if !isdirectory(expand('~/.vim/undodir'))
+  call mkdir(expand('~/.vim/undodir'), 'p', 0700)
+endif
+set undofile
+set undodir=~/.vim/undodir
+
+" Rouvrir automatiquement un fichier à la dernière ligne éditée
+if has('autocmd')
+  autocmd BufReadPost * if line("'\"") > 1 && line("'\"") <= line("$") | execute "normal! g`\"" | endif
+endif
+
+" Ouverture naturelle des écrans partagés
+set splitright
+set splitbelow
+
+" Ctrl F
+inoremap <C-f> <C-x><C-f>
+
+" :1,$d en :1,$d_
+cnoremap <expr> <CR> (getcmdtype() ==# ':' && getcmdline() =~# '^\%(1,\$\|%\)d$') ? " _\<CR>" : "\<CR>"
+
+" Ctrl A en ggVG
+nnoremap <C-a> ggVG
+vnoremap <C-a> <Esc>ggVG
+inoremap <C-a> <Esc>ggVG
+
 
 " ---------------------------------------------------------------------------- "
 "                                    FIN                                       "

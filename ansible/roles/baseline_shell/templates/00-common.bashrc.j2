@@ -1,0 +1,258 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : 00-common.bashrc
+# Description  : Configuration shell interactive globale pour tous les users.
+# Usage        : Charge automatiquement par /etc/bashrc.d/*.bashrc
+# Dependances  : bash, id, dircolors, tput
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      00-common.bashrc       #
+# ------------------------------------ #
+
+# Ne rien executer en shell non interactif
+case "$-" in
+  *i*) ;;
+  *) return ;;
+esac
+
+# ---------------------------------------------------------------------------- #
+# Initialisation                                                               #
+# ---------------------------------------------------------------------------- #
+
+INFRA_SHELL_LOADED=1
+CUR_USER=$(id -un)
+CUR_UID=$(id -u)
+SH_LIB="/usr/local/lib/sh/common.sh"
+PROMPT_ENV="${PROMPT_ENV:-}"
+
+# Couleurs ANSI pour PS1 (delimiteurs \[ \] obligatoires pour le calcul ligne)
+C_RESET='\[\033[00m\]'
+C_RED='\[\033[01;31m\]'
+C_GREEN='\[\033[01;32m\]'
+C_YELLOW='\[\033[01;33m\]'
+C_BLUE='\[\033[01;34m\]'
+C_MAGENTA='\[\033[01;35m\]'
+C_CYAN='\[\033[01;36m\]'
+C_GRAY='\[\033[00;37m\]'
+
+# Detection du chroot Debian si present
+if [ -z "$debian_chroot" ] && [ -r /etc/debian_chroot ]
+then
+  debian_chroot=$(cat /etc/debian_chroot)
+fi
+
+# ---------------------------------------------------------------------------- #
+# Fonctions                                                                    #
+# ---------------------------------------------------------------------------- #
+
+# @description Retourne la branche Git active entre parentheses si applicable.
+# @arg Aucun.
+# @stdout Nom de branche ou hash court formate, sinon rien.
+# @exitcode 0 Toujours.
+# @example FN_PROMPT_GIT
+FN_PROMPT_GIT()
+{
+  command -v git >/dev/null 2>&1 || return 0
+  GIT_BRANCH=$(git symbolic-ref --short HEAD 2>/dev/null \
+    || git rev-parse --short HEAD 2>/dev/null)
+  if [ -n "$GIT_BRANCH" ]
+  then
+    printf ' (%s)' "$GIT_BRANCH"
+  fi
+}
+
+# @description Construit dynamiquement le prompt PS1 a chaque commande.
+# @arg Aucun.
+# @stdout Aucun (modifie PS1).
+# @exitcode 0 Toujours.
+# @example PROMPT_COMMAND="FN_BUILD_PROMPT"
+FN_BUILD_PROMPT()
+{
+  LAST_RC=$?
+
+  # Sauvegarde immediate de l'historique sauf pour julien
+  if [ "$CUR_USER" != "julien" ]
+  then
+    history -a
+  fi
+
+  # Badge d'erreur si la derniere commande a echoue
+  ERR_TAG=""
+  if [ $LAST_RC -ne 0 ]
+  then
+    ERR_TAG="${C_RED}[ERR:${LAST_RC}]${C_RESET} "
+  fi
+
+  # Tag d'environnement optionnel (defini dans 99-local.bashrc)
+  ENV_TAG=""
+  if [ -n "$PROMPT_ENV" ]
+  then
+    ENV_TAG="${C_MAGENTA}[${PROMPT_ENV}]${C_RESET} "
+  fi
+
+  # Chroot eventuel
+  CHROOT_TAG=""
+  if [ -n "$debian_chroot" ]
+  then
+    CHROOT_TAG="(${debian_chroot})"
+  fi
+
+  # Branche Git si dans un depot
+  GIT_RAW=$(FN_PROMPT_GIT)
+  GIT_TAG=""
+  if [ -n "$GIT_RAW" ]
+  then
+    GIT_TAG="${C_CYAN}${GIT_RAW}${C_RESET}"
+  fi
+
+  # Palette selon identite (root=bleu, ansible=rouge, autres=vert/jaune)
+  if [ $CUR_UID -eq 0 ]
+  then
+    USER_HOST="${C_BLUE}\u@\h${C_RESET}"
+    PATH_SEG="${C_CYAN}\w${C_RESET}"
+    SYM_SEG="${C_BLUE}#${C_RESET}"
+  elif [ "$CUR_USER" = "ansible" ]
+  then
+    USER_HOST="${C_RED}\u@\h${C_RESET}"
+    PATH_SEG="${C_RED}\w${C_RESET}"
+    SYM_SEG="${C_RED}\$${C_RESET}"
+  else
+    USER_HOST="${C_GREEN}\u@\h${C_RESET}"
+    PATH_SEG="${C_YELLOW}\w${C_RESET}"
+    SYM_SEG="\$"
+  fi
+
+  PS1="${ERR_TAG}${ENV_TAG}${CHROOT_TAG}${USER_HOST}:${PATH_SEG}${GIT_TAG}${SYM_SEG} "
+
+  # Titre dynamique pour les terminaux xterm/rxvt
+  case "$TERM" in
+    xterm*|rxvt*|screen*|tmux*)
+      PS1="\[\e]0;${CHROOT_TAG}\u@\h: \w\a\]${PS1}"
+      ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------- #
+# Traitement principal                                                         #
+# ---------------------------------------------------------------------------- #
+
+# Gestion de l'historique (0 strict pour julien, complet pour les autres)
+if [ "$CUR_USER" = "julien" ]
+then
+  HISTSIZE=0
+  HISTFILESIZE=0
+  unset HISTFILE
+  history -c 2>/dev/null
+else
+  HISTCONTROL="ignoreboth:erasedups"
+  HISTSIZE=5000
+  HISTFILESIZE=10000
+  HISTTIMEFORMAT="%F %T "
+  HISTIGNORE="ls:ll:la:l:cd:pwd:exit:clear:history"
+  shopt -s histappend
+  shopt -s cmdhist
+fi
+
+# Options shell de confort
+shopt -s checkwinsize
+shopt -s cdspell 2>/dev/null
+shopt -s globstar 2>/dev/null
+shopt -s no_empty_cmd_completion 2>/dev/null
+
+# Editeur, pager et coloration des pages man
+export EDITOR="vim"
+export VISUAL="vim"
+export PAGER="less"
+export LESS="-R -i -M -W"
+export LESS_TERMCAP_mb=$'\e[1;31m'
+export LESS_TERMCAP_md=$'\e[1;36m'
+export LESS_TERMCAP_me=$'\e[0m'
+export LESS_TERMCAP_se=$'\e[0m'
+export LESS_TERMCAP_so=$'\e[1;44;37m'
+export LESS_TERMCAP_ue=$'\e[0m'
+export LESS_TERMCAP_us=$'\e[1;32m'
+export SH_LIB
+
+# Corriger la coloration des pages man sur Debian 12/13 et Ubuntu 26
+export GROFF_NO_SGR=1
+
+# Support lesspipe pour lire archives et fichiers non-texte dans less
+if [ -x /usr/bin/lesspipe ]
+then
+  eval "$(SHELL=/bin/sh lesspipe)"
+fi
+
+# Couleurs dircolors
+if [ -x /usr/bin/dircolors ]
+then
+  if [ -r "$HOME/.dircolors" ]
+  then
+    eval "$(dircolors -b "$HOME/.dircolors")"
+  else
+    eval "$(dircolors -b)"
+  fi
+fi
+
+# Completion programmable Bash
+if ! shopt -oq posix
+then
+  if [ -f /usr/share/bash-completion/bash_completion ]
+  then
+    . /usr/share/bash-completion/bash_completion
+  elif [ -f /etc/bash_completion ]
+  then
+    . /etc/bash_completion
+  fi
+fi
+
+# Activation du prompt dynamique
+PROMPT_COMMAND="FN_BUILD_PROMPT"
+
+# Autocompletion et navigation Readline ameliorees
+bind 'set completion-ignore-case on'
+bind 'set show-all-if-ambiguous on'
+bind 'set colored-stats on'
+bind 'set visible-stats on'
+bind 'set mark-symlinked-directories on'
+bind '"\e[A": history-search-backward'
+bind '"\e[B": history-search-forward'
+
+# Empecher le gel accidentel du terminal avec Ctrl+S
+if [ -t 0 ]
+then
+  stty -ixon 2>/dev/null
+fi
+
+# Affichage systemctl / journalctl sans troncature horizontale
+export SYSTEMD_PAGER="less"
+export SYSTEMD_LESS="FRXMK"
+
+# Correction auto des noms de dossiers a la completion
+shopt -s dirspell 2>/dev/null
+
+# Indicateur de jobs en arriere-plan dans FN_BUILD_PROMPT
+BG_COUNT=$(jobs -p | wc -l)
+BG_TAG=""
+if [ "$BG_COUNT" -gt 0 ]
+then
+  BG_TAG="${C_YELLOW}[BG:${BG_COUNT}]${C_RESET} "
+fi
+
+# Alerte silencieuse si un service systemd est en echec a la connexion SSH
+if [ -n "$SSH_CONNECTION" ] && [ "${SHLVL:-1}" -eq 1 ] && command -v systemctl >/dev/null 2>&1
+then
+  FAILED_UNITS=$(systemctl --failed --no-legend --plain 2>/dev/null | wc -l)
+  if [ "$FAILED_UNITS" -gt 0 ]
+  then
+    printf '\033[01;31m[ALERTE] %s unite(s) systemd en echec (taper: sfail)\033[00m\n' "$FAILED_UNITS"
+  fi
+fi
+
+# Format time compact sur une ligne
+export TIMEFORMAT='real %3lR | user %3lU | sys %3lS'
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

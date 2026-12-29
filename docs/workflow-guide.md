@@ -1,104 +1,87 @@
-# Guide opérationnel : Chaînes A/B, dépannage SSH et rituels
+# Guide d'exploitation quotidienne et gouvernance IA (`v2.0.0`)
 
-Ce guide décrit les flux de travail quotidiens de **Smart CMDB Kit** pour modifier l'infrastructure, amorcer un projet, rapatrier une intervention urgente et maintenir la documentation alignée sans surcharge mentale.
+Ce guide décrit les workflows quotidiens sur le poste d'administration (`ws-admin-01`), l'usage du cockpit **`ops` v2.0.0**, les chaînes opérationnelles et les rituels documentaires partagés entre humain et agents IA.
 
 ---
 
-## 1. Chaîne A : Modifier un projet ou une configuration existante
+## 1. Cockpit `ops` (`v2.0.0`) : commande unique d'exploitation
 
-La Chaîne A garantit qu'une modification traverse toujours le Workspace local, la cible de production et la forge centrale dans un ordre contrôlé :
+Une fois l'alias `alias ops='bash /workspace/core/infra-ops/tools/ops.bash'` ajouté dans `~/.bashrc` et le coffre Cryptomator monté :
 
-```mermaid
-flowchart LR
-  E["1. Edition locale<br/>Workspace (code + infra-ops + docs)"]
-  D["2. Verification<br/>ops diff &lt;projet&gt;"]
-  P["3. Deploiement cible<br/>ops deploy (Niveau 1) ou Ansible (Niveau 2)"]
-  G["4. Push groupe<br/>ops push (ssot-gen + anti-fuite)"]
-  CI["5. Forgejo CI<br/>Pipeline A (Public) & Pipeline B (IA)"]
+| Commande | Action exécutée | Clé Vault | Garde-fou intégré |
+| :--- | :--- | :---: | :--- |
+| `ops` | Ouvre le menu interactif `fzf` avec panneau de prévisualisation (ou `--no-fzf` pour menu Bash) | Auto | Affiche l'état en direct des clés `infra` et `admin` |
+| `ops sync [org]` | Synchronise Forge → `/workspace/` (`ws-sync.bash`) | `admin` | Lance d'abord `--dry-run` et demande confirmation `[o/N]` |
+| `ops ssot` | Régénère `topo-sites.md`, `flux-par-projet.md` et blocs `AUTO` (`ssot-gen.bash`) | Aucune | 100 % local et idempotent |
+| `ops diff [cible]` | Compare empreintes SHA-256 et droits Niveau 1 (`sync-target diff`) | `infra` | Lecture seule, signale `[OK]`, `[DERIVE]` ou `[ABSENT LOCAL]` |
+| `ops deploy <cible>` | Déploie code + `.conf` + `vault` en Niveau 1 (`sync-target push`) | `infra` | Exécute `ops diff` puis demande confirmation `[o/N]` avant push |
+| `ops pull <cible> [--only-missing] [--dry-run]` | Rapatrie des fichiers depuis une cible Niveau 1 (`sync-target pull`) | `infra` | `--only-missing` chiffre les `vault` directement en RAM |
+| `ops drift [cible\|--only-snapshots]` | Lance l'audit 3 couches (`drift-check.bash`) → `drift-report.md` | `infra` | Tolère les hôtes éteints (`night_shutdown=true` → `SKIPPED`) |
+| `ops new` | Assistant 5 étapes créant un projet en cascade (`proj-new.bash`) | `admin` | Vérifie `inventory.csv`, simule en `--dry-run` puis confirme |
+| `ops vault` | Crée (`NEW_VAULT` `infra`/`admin`), consulte, édite ou rekey un coffre | Auto | Sélectionne automatiquement la clé selon le fichier |
+| `ops push [org/depot]` | Contrôle anti-fuite, propose `ssot-gen`, affiche `git diff`, commit et push (`ws-push.bash`) | Aucune | Bloque tout fichier sensible non ignoré avant commit |
+| `ops doc` | Affiche l'aide-mémoire rapide ou ouvre un guide de `00_SYSTEM/guides/` | Aucune | Consultation rapide dans le terminal |
 
-  E --> D --> P --> G --> CI
-```
+---
 
-1. **Éditer dans le Workspace (`/workspace/`) :**
+## 2. Les trois chaînes opérationnelles
+
+### Chaîne A — Modifier un projet ou service existant
+1. **Début de session :** `ops sync` (vérifie la prévisualisation puis synchronise le Workspace).
+2. **Édition unifiée dans `/workspace/` :**
    * Code générique, `.conf.example` et `README.md` dans `<org>/<projet>/`.
-   * Vraie `.conf`, secret `.vault.*` ou entrée `deploy-map.csv` dans `core/infra-ops/`.
-   * Note maître projet, fiche machine ou lignes CSV (`inventory.csv`, `network-flows.csv`) dans `core/smart-cmdb/`.
-2. **Contrôler l'écart puis déployer (Niveau 1) :**
-   ```bash
-   ops diff <projet>
-   ops deploy <projet>     # Lance --dry-run puis demande confirmation
-   ops diff <projet>       # Resultat attendu : 0 ecart(s)
-   ```
-   *(Pour le Niveau 2, lancer le playbook Ansible depuis le contrôleur en `--check --diff` puis en réel ; pour le Niveau 3 GUI, appliquer dans l'interface Web puis archiver un snapshot chiffré dans `core/infra-ops/snapshots/`.)*
-3. **Régénérer la SSOT et pousser vers Forgejo :**
-   ```bash
-   ops push
-   ```
-   `ws-push.bash` propose automatiquement `ssot-gen.bash`, bloque toute fuite locale avant commit, affiche le `git diff` puis pousse vers Forgejo (déclenchant automatiquement les Pipelines A et B).
+   * Vraie `.conf`, secret `*.vault.*` ou entrée `deploy-map.csv` dans `core/infra-ops/`.
+   * Mise à jour des CSV (`inventory.csv`, `network-flows.csv`) et fiches Markdown dans `core/smart-cmdb/`.
+3. **Régénération SSOT et revue :** `ops ssot`, puis relecture du `git diff`.
+4. **Déploiement sur cible :**
+   * *Niveau 1 :* `ops deploy <projet>` (revue `ops diff` + confirmation + `post_cmd`).
+   * *Niveau 2 :* `ops push core/infra-ops`, puis sur le contrôleur `sudo systemctl start infra-ops-pull.service` et `ansible-playbook ... --check --diff` avant application.
+   * *Niveau 3 :* modification dans la GUI + nouvel export chiffré dans `core/infra-ops/snapshots/<cible>/`.
+5. **Diffusion :** `ops push` → Forgejo CI exécute les Pipelines A et B (*Fail-Closed*) et met à jour les miroirs externes et `CMDB/`.
 
----
+### Chaîne B — Créer un nouveau projet de bout en bout
+1. Lancer `ops new` (choisir l'organisation, le nom `kebab-case`, la machine déclarée dans `inventory.csv`, la visibilité `--private` ou `--public` et la description).
+2. Compléter le code dans `<org>/<projet>/`, la configuration réelle dans `core/infra-ops/configs/<machine>/<projet>/` et les lignes `deploy-map.csv`.
+3. Tester avec `ops diff <projet>`, déployer avec `ops deploy <projet>`, régénérer avec `ops ssot` et pousser avec `ops push`.
 
-## 2. Chaîne B : Créer un nouveau projet de zéro
-
-L'amorçage complet s'exécute depuis le cockpit interactif (`ops new`) ou directement en CLI :
-
+### Chaîne C — Intervention d'urgence directement en SSH sur une cible
+Si un correctif critique a dû être édité en urgence sur une machine gérée en Niveau 1 :
 ```bash
-proj-new.bash <org> <nom-kebab-case> --machine <short_name> [--public|--private] \
-  --desc "Description courte"
+ops diff <projet-ou-machine>           # Confirme l'ecart de contenu
+ops pull <projet-ou-machine>           # Rapatrie la modification dans /workspace/
+git -C /workspace/core/infra-ops diff  # Revoit exactement ce qui a change
+ops ssot && ops push                   # Realinie Forge et CMDB
 ```
 
-### Séquence automatisée
-1. **Contrôles préalables :** validation du format `kebab-case` ASCII, vérification de l'existence exacte de `<short_name>` dans `10_INFRA_DATA/inventory.csv` et absence de dossier existant.
-2. **Création Forgejo (clé `admin`) :** création du dépôt via API REST.
-3. **Squelette générique local :** clonage avec `core.filemode false`, génération de `.gitattributes` (`LF`), `.gitignore` Zero-Trust, `src/<nom>.conf.example`, `README.md` en 6 sections et copie du workflow Pipeline A si `--public`.
-4. **Enregistrement `core/infra-ops/` :** création de `configs/<machine>/<nom>/` et ajout de 2 lignes squelettes dans `deployments/deploy-map.csv` avec **`actif=false`** (évite tout faux positif dans `drift-check` tant que le projet est en chantier).
-5. **Documentation `core/smart-cmdb/` :** génération de la note maître `30_PROJETS/it/<nom>/<nom>.md` (6 sections + bloc `AUTO:DEPLOY_MAP`) et insertion du Wikilink `[[<nom>]]` dans la fiche machine cible.
+---
 
-Il ne reste plus qu'à compléter le code, adapter les chemins dans `deploy-map.csv`, passer `actif=true`, déclarer les flux dans `network-flows.csv`, puis suivre la **Chaîne A**.
+## 3. Rituels et catalogue des 9 procédures (`00_SYSTEM/skills-process/`)
+
+### Règle de session IA : « 1 objectif = 1 conversation »
+Pour éviter les fils fleuves sujets à la perte de contexte :
+* Concevoir ou implémenter un objectif borné en s'appuyant sur la note maître (`30_PROJETS/it/<projet>/<projet>.md`) et les CSV SSOT.
+* Clôturer systématiquement par **`/done`** pour figer les décisions dans la note maître, mettre à jour les CSV/To-Do et consigner 3 à 5 puces dans `40_CASQUETTES/journal/YYYY-MM.md`, puis fermer la session.
+
+### Les 9 procédures standardisées
+
+| Commande | Portée | Fichier | Usage principal |
+| :--- | :---: | :--- | :--- |
+| **`/done`** | IT (`gemini-it`) | `proc-done.md` | Clôture de session : décisions structurelles, CSV, To-Do, journal mensuel (`tpl-daily.md`) |
+| **`/retrodoc`** | IT (`gemini-it`) | `proc-retrodoc.md` | Absorbe un script existant en prod → dépôt générique + `infra-ops` + `deploy-map.csv` (`0` écart) |
+| **`/new-machine`** | IT (`gemini-it`) | `proc-new-machine.md` | Enrôlement complet d'un nouvel hôte (`inventory.csv`, fiche, flux, `hosts.yml`/`vault.yml`, `bootstrap.yml`) |
+| **`/decommission`** | IT (`gemini-it`) | `proc-decommission.md` | Retrait Zero-Trust sans reliquat (purge pare-feu par `point_filtrage`, révocation clés, archivage) |
+| **`/release-public`** | IT (`gemini-it`) | `proc-release-public.md` | Audit qualité/sécurité avant tag `vX.Y.Z` et publication Pipeline A |
+| **`/postmortem`** | IT (`gemini-it`) | `proc-postmortem.md` | Capitalisation d'incident (Symptôme → Cause racine → Correctif → Prévention) |
+| **`/triage-inbox`** | Local (`private`) | `proc-triage-inbox.md` | Vide `01_INBOX/` selon l'arbre de décision (expiration > 30j) après tableau de validation humaine |
+| **`/weekly-review`** | Local (`private`) | `proc-weekly-review.md` | Revue hebdo (10-15 min) : `/triage-inbox`, `drift-report.md` + `maintenance-report.md`, projets actifs, journal |
+| **`/veille`** | Local (`private`) | `proc-ingest-veille.md` | Digère une source longue en fiche `tpl-note-veille.md` courte (3 à 5 points actionnables, zéro binaire) |
 
 ---
 
-## 3. Dépannage d'urgence en SSH (`sync-target pull`)
+## 4. Gouvernance IA (`AGENTS.md` vs `AGENTS_GEMINI.md`) et tableaux de tâches
 
-Lorsqu'un incident impose de corriger un script ou une configuration directement en SSH sur une machine cible, le retour à la normale suit 4 étapes rapides :
-
-1. **Rapatrier le fichier modifié vers le Workspace :**
-   ```bash
-   ops pull <projet|machine>
-   ```
-   *(Par sécurité Zero-Trust, `sync-target pull` refuse systématiquement de rapatrier un fichier de type `vault` afin de ne jamais écrire un secret en clair sur le disque local.)*
-2. **Inspecter exactement ce qui a changé :**
-   ```bash
-   git -C /workspace/core/infra-ops diff
-   git -C /workspace/<org>/<projet> diff
-   ```
-3. **Réaligner la documentation :** consigner le symptôme, la cause racine et le correctif (via `/postmortem` ou dans la section 6 de la fiche projet).
-4. **Valider et pousser :** vérifier `ops diff <projet>` (`0 ecart(s)`) puis lancer `ops push`.
-
----
-
-## 4. Gouvernance des sessions IA : « 1 objectif = 1 conversation »
-
-Pour éviter les discussions interminables sujettes à la perte de contexte et aux pistes abandonnées :
-
-* **Phase de conception / arbitrage (IA Cloud ou locale) :** explorer les options, figer l'architecture, exécuter `/done` pour mettre à jour la note maître, puis fermer le fil.
-* **Phase d'exécution (Agent local dans `/workspace/`) :** ouvrir une session neuve qui lit directement la note maître à jour et les fichiers CSV SSOT, sans traîner l'historique des essais précédents.
-
----
-
-## 5. Catalogue des rituels opérationnels
-
-Les procédures sont versionnées dans `00_SYSTEM/skills-process/` et partagées entre agents locaux et IA Cloud (pour le périmètre IT) :
-
-| Commande | Périmètre | Objectif et séquence clé |
-| :--- | :---: | :--- |
-| **`/done`** | IT + Local | Clôture une session : enregistre uniquement les décisions structurelles finales dans la note maître, supprime les infos périmées, met à jour les CSV et produit un résumé court. *(Avec IA Cloud : génère un bloc Handoff en 3 parties prêt à appliquer.)* |
-| **`/retrodoc`** | IT | Absorbe un ancien script ou service non documenté : sépare code générique (`.conf.example`, `README.md`) et prod (`infra-ops`, `deploy-map.csv`), rédige la fiche projet en 6 sections et ajoute les flux dans `network-flows.csv`. |
-| **`/new-machine`** | IT | Intègre un nouvel hôte : ligne `inventory.csv`, fiche machine `<short-name>.md`, entrée `targets.vault.csv`, flux SSH initiaux dans `network-flows.csv` et régénération `ops ssot`. |
-| **`/decommission`** | IT | Retrait Zero-Trust : passe `actif=false` dans `deploy-map.csv` et `status=desactive` dans les CSV, extrait de la colonne `point_filtrage` toutes les règles pare-feu et clés SSH à purger, puis archive la fiche vers `90_ARCHIVE/it/`. |
-| **`/release-public`** | IT | Audit préalable à une publication Open-Source : vérification Zero-Trust, 6 sections `README.md`, complétude `.conf.example`, `bash -n`/`shellcheck` et pose de tag `vX.Y.Z`. |
-| **`/postmortem`** | IT | Capitalise après une panne : fiche structurée *Symptôme -> Cause racine -> Correctif -> Mesure préventive* reliée à la machine ou au service impacté. |
-| **`/triage-inbox`** | Local | Routine hebdomadaire sur `01_INBOX/` : résume les captures brutes, applique l'arbre de décision (Projet -> Casquette -> Garden -> Ressources), signale les notes de plus de 30 jours et soumet un tableau avant déplacement. |
-| **`/weekly-review`** | Local | Revue complète (10-15 min) : `/triage-inbox`, lecture de `10_INFRA_DATA/generated/drift-report.md`, revue des projets actifs et ajustement des priorités. |
-
-
+* **Agents locaux (`/workspace/AGENTS.md`) :** lisent et éditent simultanément le code générique, `core/infra-ops/` (hors secrets chiffrés) et `core/smart-cmdb/`. Tout `git push` ou `ops deploy` reste sous validation humaine.
+* **Agents distants (`AGENTS_GEMINI.md` sur Zone 3) :** opèrent en lecture seule sur le miroir sanitisé `CMDB/` en chargement 2 temps (`00-INDEX-CMDB` → 2 à 4 fiches cibles) et livrent leurs propositions en **Mode Handoff** (blocs séparés dépôt générique / `infra-ops` / `smart-cmdb`).
+* **Tableaux centralisés (`vault-starter/dashboards/`) :**
+  * `30_PROJETS/tableau-taches.md` (`private`) : agrège automatiquement toutes les cases `- [ ]` IT et Vie dans Obsidian (Dataview).
+  * `30_PROJETS/it/_tableau-taches-it.md` (`gemini-it`) : backlog IT priorisé (`P1`/`P2`/`P3`) lisible dans Obsidian et sur le miroir Drive `CMDB/`.

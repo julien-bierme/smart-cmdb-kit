@@ -1,100 +1,116 @@
-# Architecture détaillée et contrats SSOT
+# Architecture de référence — Smart CMDB Kit (`v2.0.0`)
 
-Ce document présente les principes fondateurs, les arbitrages techniques et les schémas de données faisant autorité dans **Smart CMDB Kit**.
-
----
-
-## 1. Les trois principes fondateurs
-
-1. **Docs-as-Code :** l'ensemble de la documentation, des inventaires, des matrices de flux et des configurations est versionné en texte brut (Markdown, CSV, YAML, Bash) dans Git. Chaque évolution est traçable via `git diff`, auditable et indépendante de tout outil propriétaire.
-2. **Single Source of Truth (SSOT) :** chaque attribut structuré (IP d'administration, port SSH, flux réseau, chemin déployé sur cible) n'est écrit qu'à un seul endroit. Les diagrammes Mermaid et les tableaux dans les fiches machines ou projets sont régénérés automatiquement.
-3. **Cloisonnement Zero-Trust :** séparation physique entre code générique publiable, configurations réelles de production, coffre de secrets et données personnelles.
+Ce document détaille l'architecture **Docs-as-Code**, **Single Source of Truth (SSOT)** et **Zero-Trust** de Smart CMDB Kit sur la topologie de référence `acme-lab` (plage de documentation RFC 2544 `198.18.0.0/15`).
 
 ---
 
-## 2. Arbitrages techniques structurants
+## 1. Cloisonnement en quatre zones étanches
 
-### A. Exclusion absolue de Git hors Syncthing
-La synchronisation fichier par fichier de Syncthing entre en conflit avec l'index interne de Git (`.git/index`, corruption de références, fichiers `.sync-conflict`). Les dépôts Git résident donc dans un Workspace dédié (`/workspace/`) exclu de Syncthing ; la synchronisation multi-postes passe exclusivement par Git et Forgejo. Les binaires lourds (PDF, archives, manuels) restent dans Syncthing et sont référencés par simple chemin texte dans les fiches Markdown.
+L'ensemble du patrimoine technique et documentaire est découpé en quatre zones aux niveaux de confidentialité et aux canaux de transport strictement séparés :
 
-### B. Compatibilité d'un Workspace NTFS partagé multi-OS
-Lorsque le Workspace est monté sur une partition NTFS partagée entre Windows et Linux, deux réglages Git sont appliqués systématiquement sur chaque dépôt (automatisés par `ws-sync.bash` et `proj-new.bash`) :
-* `git config core.filemode false` (évite les faux positifs liés à l'absence de permissions POSIX sur NTFS).
-* `.gitattributes` contenant `* text=auto eol=lf` (empêche les erreurs de shebang `CRLF` lors des déploiements Linux et exécutions CI).
-
-### C. Résilience à l'extinction d'un hyperviseur domestique
-Si la forge privée (Forgejo) est hébergée sur un cluster domestique soumis à une extinction automatique nocturne :
-* Le travail local sur le poste d'administration reste 100 % fonctionnel hors ligne (nature distribuée de Git).
-* La synchronisation vers Forgejo s'effectue au réveil du cluster (`ops sync` / `ops push`).
-* Les machines déclarées `night_shutdown=true` dans `inventory.csv` sont classées `SKIPPED` par `drift-check.bash` lorsqu'elles sont éteintes (zéro fausse alerte).
-* Les services d'alerte 24/7 (supervision, notifications) doivent être portés par une sonde externe toujours allumée, jamais par l'hyperviseur domestique.
-
-### D. Absence totale de `.git` sur les machines cibles
-Les serveurs de production ne possèdent ni dépôt `.git` ni clé d'accès vers Forgejo. Ils reçoivent uniquement leurs fichiers finaux par poussée contrôlée (Niveau 1 `sync-target` ou Niveau 2 Ansible), et toute modification d'urgence faite en SSH est rapatriée sur le poste maître via `sync-target pull` pour inspection du `git diff`.
-
----
-
-## 3. Contrats de données SSOT (séparateur `;`, fins de ligne `LF`)
-
-Le point-virgule `;` évite tout conflit avec les listes de machines ou de ports séparées par des virgules `,`.
-
-### A. `10_INFRA_DATA/inventory.csv` (12 colonnes)
-```csv
-short_name;site;type_hote;admin_ip;ssh_port;os;criticality;deploy_level;pre_backup_mode;night_shutdown;status;role_summary
-```
-* `short_name` : clé primaire `kebab-case` ASCII unique, identique au nom de la fiche machine (`20_INFRA_DOCS/machines/<short_name>.md`) et au dossier de configuration (`core/infra-ops/configs/<short_name>/`).
-* `type_hote` : `pve | pbs | vm | lxc | firewall | sbc | workstation`.
-* `criticality` : `critique | haute | moyenne | basse`.
-* `deploy_level` : `1` (`sync-target`), `2` (Ansible), `3` (GUI / Snapshot).
-* `status` : `actif | planifie | desactive`.
-
-### B. `10_INFRA_DATA/network-flows.csv` (20 colonnes)
-```csv
-id_flux;projet;objectif;machine_source;service_source;utilisateur_source;ip_source;port_source;direction;protocole;machine_destination;service_destination;utilisateur_destination;ip_destination;port_destination;reseau_transport;chiffrement_auth;point_filtrage;statut;frequence
-```
-* `id_flux` (`FLX-XXX`) : identifiant immuable reporté dans les commentaires de règles pare-feu.
-* `direction` : `->` (initiation unidirectionnelle, cas par défaut) ou `<->` (initiation bidirectionnelle réelle uniquement).
-* `point_filtrage` : liste des pare-feux autorisant le flux (utilisée lors d'un `/decommission` pour purger les règles orphelines).
-* `frequence` : qualifie la périodicité attendue du flux (`continu`, `cron-1h`, `cron-nuit`, `a-la-demande`) pour faciliter l'analyse comportementale SIEM/SOAR.
-
-### C. `core/infra-ops/deployments/deploy-map.csv` (9 colonnes)
-```csv
-projet;machine;type_source;chemin_source;chemin_cible;proprietaire;droits;post_cmd;actif
-```
-* `type_source` : `repo` (code générique du Workspace), `infra` (configuration réelle non sensible dans `core/infra-ops/`), ou `vault` (fichier chiffré `ansible-vault` transféré vers la cible avec droits restreints).
-* `post_cmd` : commande exécutée après pose (ex. `systemctl restart mon-service`) ou `none`.
-
----
-
-## 4. Ontologie documentaire et blocs auto-générés
-
-### Hiérarchie de liens unidirectionnelle (zéro duplication)
 ```mermaid
-flowchart TD
-  S["Site d'administration (site-*.md)"]
-  M["Fiche Machine (short-name.md)"]
-  P["Note maitre Projet IT (30_PROJETS/it/projet/projet.md)"]
-  SRV["Service generique (service-*.md)"]
-  CONF["Surcharge locale (conf-service-machine.md)"]
-  CMD["Snippet atomique (cmd-*.md)"]
+flowchart LR
+  subgraph Z1["Zone 1 — Coffre hors Git"]
+    CR["Cryptomator (clés infra/admin)"]
+    PM["Gestionnaire MDP (Bitwarden)"]
+    BIN["Binaires lourds / archives"]
+  end
 
-  M -->|"heberge sur"| S
-  M -->|"projets rattaches"| P
-  M -->|"utilise"| SRV
-  M -.->|"si config complexe"| CONF
-  SRV -->|"commandes associees"| CMD
+  subgraph Z2["Zone 2 — Workspace & Forge privée"]
+    WS["Poste admin ws-admin-01\n/workspace/ (Git + Obsidian + IA locales)"]
+    FG["Forgejo privé forge-hq\ncore/ + linux/ + web/ + ..."]
+    CT["Contrôleur ctrl-hq-01\n/opt/infra-ops (clone RO + clé infra)"]
+    TG["Machines cibles\n(0 dépôt .git)"]
+  end
+
+  subgraph Z3["Zone 3 — Passerelle IA sanitisée"]
+    GD["Google Drive CMDB/\n(Google Docs, scope drive.file + 00-INDEX-CMDB)"]
+    GHM["Option : GitHub privé sanitisé"]
+  end
+
+  subgraph Z4["Zone 4 — Vitrine Open-Source"]
+    GL["GitLab.com (miroir principal)"]
+    GHP["GitHub public (miroir secondaire)"]
+    GDP["Google Drive GITHUB_PUBLIC/"]
+  end
+
+  CR -. "Lecture à la volée (0 RAM)" .-> WS
+  WS <-->|"SSH Push/Pull"| FG
+  FG -->|"Deploy Key RO (1h)"| CT
+  WS -->|"Niveau 1 : sync-target SSH"| TG
+  CT -->|"Niveau 2 : Ansible SSH"| TG
+  FG -->|"Pipeline B Fail-Closed"| GD
+  FG -. "Option" .-> GHM
+  FG -->|"Pipeline A Fail-Closed"| GL
+  FG -->|"Pipeline A Fail-Closed"| GHP
+  FG -->|"Pipeline A Fail-Closed"| GDP
 ```
 
-* Chaque fiche IT possède un frontmatter YAML normalisé (`type`, `id`, `status`, `visibility`, `updated`) compatible avec Obsidian **Dataview** et **Templater**.
-* Les tableaux de déploiement et de flux ne sont **jamais édités à la main** : `ssot-gen.bash` met à jour exclusivement le contenu situé entre les balises HTML `<!-- AUTO:DEPLOY_MAP:START --> ... <!-- AUTO:DEPLOY_MAP:END -->` et `<!-- AUTO:FLOWS:START --> ... <!-- AUTO:FLOWS:END -->`, tout en régénérant `10_INFRA_DATA/generated/topo-sites.md` et `flux-par-projet.md`.
+| Zone | Transport / Stockage | Périmètre | Exposition IA / Externe |
+| :--- | :--- | :--- | :--- |
+| **Zone 1** | Cryptomator + gestionnaire de mots de passe + synchro fichiers hors Git | Passphrases maîtres (`infra`, `admin`), clés privées SSH/VPN, documents personnels et binaires lourds | **Aucune.** Jamais versionnée dans Git ni accessible aux agents IA. |
+| **Zone 2** | Git privé (Forgejo) + Workspace local `/workspace/` (strictement exclu de Syncthing) | `core/smart-cmdb/` (vault Obsidian complet), `core/infra-ops/` (vraies `.conf`, inventaires, `deploy-map.csv`, coffres Vault, snapshots) et dépôts projets | **Agents IA locaux uniquement** (avec exclusion des fichiers chiffrés). |
+| **Zone 3** | Google Drive `CMDB/` (`rclone` scope `drive.file`, sync incrémentale SHA-256) + option GitHub privé | Sous-ensemble IT sélectionné par **allowlist stricte**, dépourvu de blocs `<!-- PRIVATE -->`, anonymisé sur 2 couches et indexé via `00-INDEX-CMDB` | **IA distantes en lecture seule** (chargement sélectif en 2 temps). |
+| **Zone 4** | GitLab.com + GitHub public + Google Drive `GITHUB_PUBLIC/` (via Pipeline A) | Dépôts de code génériques, `.conf.example` et documentation publique autonome | **Publique.** Zéro IP réelle, zéro secret, zéro `.conf` privée. |
 
 ---
 
-## 5. Architecture de la passerelle IA (chargement sélectif en 2 temps)
+## 2. Organisation du Workspace unifié (mapping 1:1 Forgejo)
 
-Les agents IA locaux opèrent directement à la racine du Workspace en lisant `AGENTS.md`. Pour les IA cloud (comme Gemini Web), l'export complet d'un dépôt Git privé sous forme d'archive ou de gros fichier unique sature rapidement le contexte ou échoue côté connecteur.
+L'arborescence locale reproduit exactement les organisations de la forge privée :
 
-La passerelle retenue s'appuie sur trois briques :
-1. **Allowlist et sanitisation (Pipeline B) :** seuls les dossiers IT autorisés sont extraits, filtrés puis anonymisés avant export.
-2. **Conversion en documents natifs + Index léger (`00-INDEX-CMDB`) :** `sync-drive.bash` convertit les `.md` et `.csv` en Google Docs natifs (préservant les `;` des CSV sans doublons) et publie une carte globale `00-INDEX-CMDB` (~5 Ko) listant chaque document avec son type et son résumé en 1 ligne.
-3. **Chargement en 2 temps :** le skill IA lit d'abord `00-INDEX-CMDB`, identifie les 2 à 4 documents strictement utiles à la question (ex. `inventory-csv`, `network-flows-csv` et une fiche machine), puis restitue les modifications en **Mode Handoff** (3 blocs séparés : dépôt générique, `core/infra-ops/`, `core/smart-cmdb/`).
+```text
+/workspace/                          # Exclu de Syncthing ; compatible NTFS multi-OS
+├── AGENTS.md                        # Copie synchronisée depuis core/smart-cmdb/AGENTS.md
+├── core/                            # Organisation privée (jamais répliquée en Zone 4)
+│   ├── smart-cmdb/                  # Vault Obsidian, SSOT (10_INFRA_DATA/), docs, templates, procédures
+│   └── infra-ops/                   # Exploitation : services/, configs/, snapshots/, deployments/, inventory/, ansible/, tools/
+├── linux/                           # Projets Linux génériques (ex: smart-cmdb-kit)
+├── windows/                         # Scripts et outils Windows génériques
+├── network-sec/                     # Outils réseau et sécurité génériques
+└── web/                             # Applications Web statiques génériques
+```
+
+### Règles techniques multi-OS (NTFS / dual-boot)
+* **Exclusion absolue de Syncthing :** aucun dossier `.git` ne doit être synchronisé par un outil fichier-à-fichier afin d'éviter toute corruption d'index ou conflit `.sync-conflict`.
+* **Configuration Git NTFS :** `ws-sync.bash` applique automatiquement `git config core.filemode false` et chaque dépôt impose les fins de ligne Unix (`LF`) via `.gitattributes`.
+* **Séparation texte / binaire :** les notes Markdown résident dans `core/smart-cmdb/60_RESSOURCES/` (Git) ; les PDF, manuels atelier et archives restent hors Git et sont référencés par le champ YAML `source_archive:`.
+
+---
+
+## 3. Modèle hybride de déploiement à 3 niveaux
+
+Aucune machine de production ne contient de dépôt `.git` ni d'identifiant en écriture vers la forge. Le déploiement s'adapte à la nature de chaque équipement :
+
+| Niveau | Périmètre | Moteur | Fonctionnement |
+| :---: | :--- | :--- | :--- |
+| **Niveau 1** *(Quotidien)* | Scripts applicatifs, `.conf` réelles, unités `systemd`, services transverses (`svc-*`) | `bin/sync-target.bash` v1.1.0 + `deploy-map.csv` | Déploiement atomique (`push`), comparaison empreintes/droits (`diff`) et rapatriement (`pull` / `--only-missing`) over SSH `ControlMaster`. Déchiffrement `vault` uniquement dans `/dev/shm`. |
+| **Niveau 2** *(Transverse autonome)* | Parc Linux homogène (`ansible_actifs`) : shell/Vim, OpenSSH, bootstrap, MAJ APT, sonde de dérive | Contrôleur `ctrl-hq-01` + `ansible/` (`bootstrap.yml`, `baseline-shell.yml`, `hardening-ssh.yml`, `daily-maintenance.yml`, `drift-probe.yml`) | Exécution depuis `/opt/infra-ops` (clone RO) avec clé Vault `infra` seule, zéro `NOPASSWD: ALL` et audit `sudo-io`. |
+| **Niveau 3** *(GUI & isolés)* | Pare-feux (`fw-hq-01`), hyperviseurs GUI, sondes isolées (`cloud-mon-01`, `siem-dr-01`) | Exports natifs chiffrés dans `core/infra-ops/snapshots/<cible>/` + documentation CMDB | Aucun push automatique ; fraîcheur des exports contrôlée automatiquement (seuil 30 jours) par `drift-check.bash` et `drift-controller.bash`. |
+
+---
+
+## 4. Architecture Single Source of Truth (SSOT)
+
+Trois fichiers CSV (séparateur `;`, encodage UTF-8, fins de ligne `LF`) font autorité sur l'état de l'infrastructure :
+
+| Fichier CSV | Emplacement | Colonnes | Artefacts générés par `ssot-gen.bash` |
+| :--- | :--- | :---: | :--- |
+| **`inventory.csv`** | `core/smart-cmdb/10_INFRA_DATA/` | **12** | Diagramme Mermaid par site (`generated/topo-sites.md`), contrôle des cibles `proj-new.bash` et tolérance `night_shutdown` |
+| **`network-flows.csv`** | `core/smart-cmdb/10_INFRA_DATA/` | **20** | Diagrammes Mermaid par projet (`generated/flux-par-projet.md`), blocs `<!-- AUTO:FLOWS -->` dans les fiches machines et inventaire de purge `point_filtrage` |
+| **`deploy-map.csv`** | `core/infra-ops/deployments/` | **9** | Pilote `sync-target.bash` et alimente les blocs `<!-- AUTO:DEPLOY_MAP -->` dans les fiches machines et projets |
+
+### Ontologie documentaire (`core/smart-cmdb/`)
+* **Nommage typé `kebab-case` ASCII :** `site-*.md`, `<short-name>.md`, `service-*.md`, `conf-<service>-<machine>.md`, `cmd-*.md`, `30_PROJETS/it/<projet>/<projet>.md`.
+* **Non-duplication :** une règle générique vit dans `service-*.md`, les commandes dans `cmd-*.md`, les paramètres par machine dans `<short-name>.md` (ou `conf-*-*.md`), et les inventaires uniquement dans les CSV.
+* **Blocs délimités :** tout contenu entre `<!-- AUTO:...:START -->` et `<!-- AUTO:...:END -->` est régénéré de façon idempotente par `ops ssot` ; la prose rédactionnelle autour n'est jamais modifiée.
+
+---
+
+## 5. Résilience à l'extinction nocturne
+
+Dans un homelab à gestion énergétique (extinction nocturne de l'hyperviseur hébergeant la forge), l'architecture reste 100 % opérationnelle :
+* **Poste admin (`ws-admin-01`) :** édition, commits locaux, `ops ssot` et travail avec agents locaux fonctionnent hors ligne ; le `push` s'effectue au réveil de la forge.
+* **Contrôleur autonome (`ctrl-hq-01`) :** `infra-ops-pull.bash` exécute un pré-test TCP sur `FORGE_HOST:FORGE_PORT` et termine proprement en code `0` (`[SKIPPED]`) si la forge est éteinte.
+* **Sondes et maintenance :** `drift-probe.yml` et `daily-maintenance.yml` activent `ignore_unreachable: true` ; les machines éteintes (ou marquées `night_shutdown=true`) apparaissent en `SKIPPED` sans générer de fausse alerte.
+* **Supervision et notifications 24/7 :** hébergées sur un nœud cloud permanent (`cloud-mon-01`), totalement indépendant du site local.

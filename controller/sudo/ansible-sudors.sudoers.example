@@ -1,0 +1,18 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : ansible-sudors.sudoers.example
+# Description  : Profil de secours minimal pour cibles temporaires en sudo-rs.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT   ansible-sudors.sudoers    #
+# ------------------------------------ #
+
+# A n'utiliser qu'en depannage avant bascule vers /usr/bin/sudo.ws
+Defaults:ansible timestamp_timeout=0
+ansible ALL=(ALL:ALL) ALL
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

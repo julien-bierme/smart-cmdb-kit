@@ -1,0 +1,19 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : soc_stack.yml.example
+# Description  : Variables maintenance (pre-snapshot PVE) pour la stack SOC.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      soc_stack.yml          #
+# ------------------------------------ #
+
+---
+MAINT_PRE_BACKUP_MODE: "pve-snapshot"
+MAINT_SNAPSHOT_NODE: "pve-hq-01"
+MAINT_APT_UPGRADE_TYPE: "safe"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

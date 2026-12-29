@@ -1,5 +1,5 @@
 ---
-type: procedure
+type: skill-process
 id: proc-retrodoc
 commande: "/retrodoc"
 scope: it

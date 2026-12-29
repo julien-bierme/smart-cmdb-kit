@@ -1,0 +1,30 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : drift-controller.service
+# Description  : Service systemd d'audit de derive Couche 2 + Couche 3.
+#
+################################################################################
+
+[Unit]
+Description=Audit de derive autonome Couche 2 et Couche 3 (controleur)
+After=network-online.target infra-ops-pull.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ansible
+Group=ansible
+ExecStart=/usr/local/sbin/drift-controller.bash
+# Note Zero-Trust : NoNewPrivileges n'est pas active afin de permettre
+# sudo local (become sur le controleur) et l'audit sudo-io.
+ProtectSystem=full
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+ReadWritePaths=/var/log/infra-ops /dev/shm -/var/log/sudo-io
+
+[Install]
+WantedBy=multi-user.target

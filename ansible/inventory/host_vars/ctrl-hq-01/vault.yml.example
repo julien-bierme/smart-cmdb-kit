@@ -1,0 +1,22 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : vault.yml.example
+# Description  : Modele de coffre become par hote (a chiffrer ansible-vault).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      vault.yml              #
+# ------------------------------------ #
+
+---
+# 1. Copier ce fichier en vault.yml dans inventory/host_vars/<short_name>/
+# 2. Generer un mot de passe unique de 36 caracteres :
+#      openssl rand -base64 48 | tr -dc 'A-Za-z0-9@#%+=_' | head -c 36 ; echo
+# 3. Remplacer '<CHANGE_ME>' puis chiffrer le fichier :
+#      ansible-vault encrypt inventory/host_vars/<short_name>/vault.yml
+ansible_become_password: '<CHANGE_ME>'
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

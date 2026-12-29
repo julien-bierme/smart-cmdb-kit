@@ -1,0 +1,21 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : cloud_wg.yml.example
+# Description  : Surcharges SSH exclusif WireGuard et controle post-MAJ.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      cloud_wg.yml           #
+# ------------------------------------ #
+
+---
+HARDENING_SSH_LISTEN_ADDRESS: "198.18.120.10"
+HARDENING_SSH_DISABLE_SOCKET: true
+HARDENING_SSH_SYSTEMD_AFTER_UNIT: "wg-quick@wg-cloud.service"
+MAINT_PRE_BACKUP_MODE: "cloud-tar"
+MAINT_VERIFY_SSH_LISTEN_IP: "198.18.120.10"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

@@ -1,0 +1,270 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : daily-maintenance.yml
+# Description  : Pre-sauvegardes, MAJ APT multi-OS et rapport sur ansible_actifs.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      daily-maintenance.yml  #
+# ------------------------------------ #
+
+---
+- name: Maintenance multi-OS (pre-sauvegardes + MAJ APT + controle post-MAJ)
+  hosts: ansible_actifs
+  become: true
+  gather_facts: true
+  ignore_unreachable: true
+  serial: "{{ MAINT_SERIAL | default(4) }}"
+  vars:
+    MAINT_ENABLED_DEFAULT: true
+    MAINT_INCLUDE_INACTIVE: false
+    MAINT_PRE_BACKUP: true
+    MAINT_APPLY_UPGRADES: true
+    MAINT_SNAPSHOT_RETENTION_DAYS: 7
+
+  pre_tasks:
+    - name: Evaluer si cet hote participe au cycle de maintenance
+      ansible.builtin.set_fact:
+        MAINT_REACHABLE: true
+        MAINT_ACTIVE: >-
+          {{
+            (MAINT_INCLUDE_INACTIVE | bool)
+            or (MAINT_ENABLED | default(MAINT_ENABLED_DEFAULT) | bool)
+          }}
+        MAINT_DATE_STAMP: "{{ lookup('pipe', 'date +%Y%m%d') }}"
+        MAINT_PRE_BKP_STATUS: "skipped"
+        MAINT_PKG_COUNT: 0
+        MAINT_REBOOT_NEEDED: false
+        MAINT_POST_CHECK: "ok"
+
+  tasks:
+    - name: Pre-backup YunoHost (configurations systeme legeres)
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          SNAP_NAME="pre-maint-{{ MAINT_DATE_STAMP }}"
+          if yunohost backup list --output-as json 2>/dev/null \
+            | jq -e --arg n "$SNAP_NAME" '.archives | index($n) != null' >/dev/null
+          then
+            echo "ALREADY_EXISTS"
+            exit 0
+          fi
+          yunohost backup create --name "$SNAP_NAME" --system \
+            conf_cron conf_ldap conf_nginx conf_ssh \
+            conf_ynh_certs conf_ynh_currenthost conf_ynh_firewall \
+            conf_ynh_mysql conf_ynh_settings
+          echo "CREATED"
+      register: MAINT_YNH_BKP
+      changed_when: "'CREATED' in (MAINT_YNH_BKP.stdout | default(''))"
+      when:
+        - MAINT_ACTIVE | bool
+        - MAINT_PRE_BACKUP | bool
+        - (MAINT_PRE_BACKUP_MODE | default('none')) == 'yunohost-backup'
+      tags: [prebackup]
+
+    - name: Pre-backup Proxmox snapshot (ZFS instantane + purge > 7j)
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          H_NAME="{{ inventory_hostname }}"
+          SNAP_NAME="pre_maint_{{ MAINT_DATE_STAMP }}"
+          RET_J="{{ MAINT_SNAPSHOT_RETENTION_DAYS }}"
+          VMID="{{ MAINT_PVE_VMID | default('') }}"
+          G_TYPE="{{ MAINT_PVE_TYPE | default('') }}"
+
+          if [ -z "$VMID" ]
+          then
+            VMID=$(pct list 2>/dev/null | awk -v h="$H_NAME" 'NR>1 && $3==h {print $1; exit}')
+            if [ -n "$VMID" ]
+            then
+              G_TYPE="lxc"
+            else
+              VMID=$(qm list 2>/dev/null | awk -v h="$H_NAME" 'NR>1 && $2==h {print $1; exit}')
+              [ -n "$VMID" ] && G_TYPE="qemu"
+            fi
+          fi
+
+          if [ -z "$VMID" ]
+          then
+            echo "NOT_FOUND"
+            exit 0
+          fi
+
+          if [ "$G_TYPE" = "lxc" ]
+          then
+            CMD_BIN="pct"
+          else
+            CMD_BIN="qm"
+          fi
+
+          if ! $CMD_BIN listsnapshot "$VMID" 2>/dev/null | grep -qw "$SNAP_NAME"
+          then
+            $CMD_BIN snapshot "$VMID" "$SNAP_NAME" --description "Auto pre-maintenance Ansible"
+            echo "CREATED:$G_TYPE:$VMID"
+          else
+            echo "ALREADY_EXISTS:$G_TYPE:$VMID"
+          fi
+
+          CUTOFF=$(date -d "$RET_J days ago" +%Y%m%d)
+          for OLD_S in $($CMD_BIN listsnapshot "$VMID" 2>/dev/null | grep -oE 'pre_maint_[0-9]{8}' | sort -u)
+          do
+            S_DATE="${OLD_S#pre_maint_}"
+            if [ "$S_DATE" -lt "$CUTOFF" ]
+            then
+              $CMD_BIN delsnapshot "$VMID" "$OLD_S" >/dev/null 2>&1 || true
+            fi
+          done
+      delegate_to: "{{ MAINT_SNAPSHOT_NODE | default('pve-hq-01') }}"
+      register: MAINT_PVE_SNAP
+      changed_when: "'CREATED:' in (MAINT_PVE_SNAP.stdout | default(''))"
+      when:
+        - MAINT_ACTIVE | bool
+        - MAINT_PRE_BACKUP | bool
+        - (MAINT_PRE_BACKUP_MODE | default('none')) == 'pve-snapshot'
+      tags: [prebackup]
+
+    - name: Enregistrer le statut de pre-sauvegarde
+      ansible.builtin.set_fact:
+        MAINT_PRE_BKP_STATUS: >-
+          {{
+            'ynh-ok'
+            if (MAINT_YNH_BKP is defined and not (MAINT_YNH_BKP.skipped | default(false)))
+            else (
+              (MAINT_PVE_SNAP.stdout_lines | default(['pve-snap']) | last)
+              if (MAINT_PVE_SNAP is defined and not (MAINT_PVE_SNAP.skipped | default(false)))
+              else (MAINT_PRE_BACKUP_MODE | default('none'))
+            )
+          }}
+      when: MAINT_ACTIVE | bool
+      tags: [prebackup]
+
+    - name: Mettre a jour le cache APT
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 600
+      when:
+        - MAINT_ACTIVE | bool
+        - ansible_facts.os_family == 'Debian'
+      tags: [upgrade]
+
+    - name: Compter les paquets a mettre a jour avant application
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          apt list --upgradable 2>/dev/null | grep -cv '^Listing' || true
+      register: MAINT_UPG_COUNT_RAW
+      changed_when: false
+      when:
+        - MAINT_ACTIVE | bool
+        - ansible_facts.os_family == 'Debian'
+      tags: [upgrade]
+
+    - name: Appliquer les mises a jour APT (mode safe, conffiles preserves)
+      ansible.builtin.apt:
+        upgrade: "{{ MAINT_APT_UPGRADE_TYPE | default('safe') }}"
+        autoclean: true
+        dpkg_options: "force-confdef,force-confold"
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      when:
+        - MAINT_ACTIVE | bool
+        - MAINT_APPLY_UPGRADES | bool
+        - ansible_facts.os_family == 'Debian'
+      tags: [upgrade]
+
+    - name: Garde-fou post-MAJ - Verifier que sudo.ws reste actif sur Ubuntu
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          if [ -x /usr/bin/sudo.ws ] \
+            && sudo --version 2>/dev/null | head -n 1 | grep -qi 'sudo-rs'
+          then
+            update-alternatives --set sudo /usr/bin/sudo.ws
+            echo "RESTORED_SUDOWS"
+          fi
+      register: MAINT_SUDOWS_FIX
+      changed_when: "'RESTORED_SUDOWS' in (MAINT_SUDOWS_FIX.stdout | default(''))"
+      when: MAINT_ACTIVE | bool
+      tags: [postcheck]
+
+    - name: Garde-fou post-MAJ - Verifier ecoute SSH exclusive sur VPN
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          if ss -tlnH '( sport = :22 )' | grep -vq "{{ MAINT_VERIFY_SSH_LISTEN_IP }}:22"
+          then
+            systemctl disable --now ssh.socket 2>/dev/null || true
+            rm -f /etc/systemd/system/ssh.service.requires/ssh.socket
+            systemctl mask ssh.socket 2>/dev/null || true
+            systemctl daemon-reload
+            systemctl restart ssh.service
+            echo "FIXED_SSH_SOCKET"
+          fi
+      register: MAINT_SSH_BIND_FIX
+      changed_when: "'FIXED_SSH_SOCKET' in (MAINT_SSH_BIND_FIX.stdout | default(''))"
+      when:
+        - MAINT_ACTIVE | bool
+        - (MAINT_VERIFY_SSH_LISTEN_IP | default('')) != ''
+      tags: [postcheck]
+
+    - name: Detecter si un redemarrage est requis (/var/run/reboot-required)
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: MAINT_REBOOT_STAT
+      when: MAINT_ACTIVE | bool
+      tags: [postcheck]
+
+    - name: Consolider les metriques de cet hote pour le rapport final
+      ansible.builtin.set_fact:
+        MAINT_PKG_COUNT: "{{ MAINT_UPG_COUNT_RAW.stdout | default('0') | trim | int }}"
+        MAINT_REBOOT_NEEDED: "{{ MAINT_REBOOT_STAT.stat.exists | default(false) }}"
+        MAINT_POST_CHECK: >-
+          {{
+            'remediate'
+            if (
+              (MAINT_SUDOWS_FIX is changed)
+              or (MAINT_SSH_BIND_FIX is changed)
+            )
+            else 'ok'
+          }}
+      when: MAINT_ACTIVE | bool
+      tags: [postcheck]
+
+- name: Generer le rapport consolide sur le controleur
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+  vars:
+    MAINT_REPORT_PATH: "/var/log/infra-ops/maintenance-report.md"
+
+  tasks:
+    - name: Ecrire le rapport Markdown consolide
+      ansible.builtin.copy:
+        dest: "{{ MAINT_REPORT_PATH }}"
+        mode: "0640"
+        content: |
+          # Rapport de maintenance multi-OS (`daily-maintenance.yml`)
+
+          * **Execution :** `{{ lookup('pipe', 'date +"%Y-%m-%d %H:%M"') }}`
+          * **Perimetre :** `ansible_actifs` ({{ groups['ansible_actifs'] | length }} hotes)
+
+          | Machine | Statut | Pre-backup | Paquets MAJ | Reboot requis | Post-check |
+          | :--- | :---: | :---: | :---: | :---: | :---: |
+          {% for H in groups['ansible_actifs'] %}
+          {% set HV = hostvars[H] %}
+          {% if not (HV.MAINT_REACHABLE | default(false)) %}
+          | [[{{ H }}]] | `SKIPPED` | - | - | - | Injoignable / eteinte |
+          {% elif not (HV.MAINT_ACTIVE | default(true)) %}
+          | [[{{ H }}]] | `INACTIF` | - | - | - | `MAINT_ENABLED=false` |
+          {% else %}
+          | [[{{ H }}]] | `OK` | `{{ HV.MAINT_PRE_BKP_STATUS | default('none') }}` | `{{ HV.MAINT_PKG_COUNT | default(0) }}` | `{{ 'OUI' if (HV.MAINT_REBOOT_NEEDED | default(false)) else 'non' }}` | `{{ HV.MAINT_POST_CHECK | default('ok') }}` |
+          {% endif %}
+          {% endfor %}
+      when: not ansible_check_mode
+      tags: [report]
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

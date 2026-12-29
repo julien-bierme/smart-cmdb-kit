@@ -1,0 +1,17 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : infra-ops-pull.timer
+# Description  : Timer horaire de synchronisation RO /opt/infra-ops.
+#
+################################################################################
+
+[Unit]
+Description=Timer horaire de pull Git RO /opt/infra-ops
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,51 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : drift-probe.yml
+# Description  : Sonde lecture seule OS, ports et systemd sur ansible_actifs.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      drift-probe.yml        #
+# ------------------------------------ #
+
+---
+- name: Sonde de derive Couche 2 (lecture seule)
+  hosts: ansible_actifs
+  gather_facts: false
+  become: true
+  ignore_unreachable: true
+
+  tasks:
+    - name: Collecter OS, ports en ecoute et unites systemd en echec
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          awk -F'"' '/^PRETTY_NAME=/{print "OS=" $2}' /etc/os-release
+          ss -tulnH | awk '$5 !~ /^(127\.|\[::1\]|::1)/ {
+            n = split($5, a, ":")
+            if (a[n] ~ /^[0-9]+$/) print "PORT=" $1 "/" a[n]
+          }' | sort -u
+          systemctl --failed --no-legend --plain 2>/dev/null \
+            | awk '{ if ($1 != "") print "FAIL=" $1 }'
+      changed_when: false
+      ignore_errors: true
+      register: PROBE_RES
+
+    - name: Enregistrer le resultat de sonde en RAM sur le controleur
+      ansible.builtin.copy:
+        content: |
+          {{
+            'UNREACHABLE'
+            if (PROBE_RES.unreachable | default(false))
+            else (PROBE_RES.stdout | default(''))
+          }}
+        dest: "{{ DRIFT_OUT_DIR }}/{{ inventory_hostname }}.probe"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

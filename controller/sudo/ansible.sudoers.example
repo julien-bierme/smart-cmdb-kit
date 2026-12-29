@@ -1,0 +1,24 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : ansible.sudoers.example
+# Description  : Regle sudo Zero-Trust pour le compte ansible (sudo.ws 1.9.x).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      ansible.sudoers        #
+# ------------------------------------ #
+
+# Audit complet des sessions sudo (rejouables via sudoreplay)
+Defaults:ansible log_input, log_output
+Defaults:ansible syslog=authpriv
+
+# Suppression du cache de mot de passe (re-authentification a chaque commande)
+Defaults:ansible timestamp_timeout=0
+
+# Elevation par mot de passe unique chiffre (ZERO NOPASSWD: ALL)
+ansible ALL=(ALL:ALL) ALL
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

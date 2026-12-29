@@ -48,7 +48,7 @@ de pouvoir fermer la conversation et repartir proprement a la suivante.
 
 ### 4. Trace courte dans le journal mensuel
 * Ouvrir `40_CASQUETTES/journal/YYYY-MM.md` (le creer depuis
-  `tpl-journal-mensuel.md` s'il n'existe pas).
+  `tpl-daily.md` s'il n'existe pas).
 * Ajouter 3 a 5 puces factuelles sous la date du jour, prefixees par
   `[IT / <projet>]` ou `[Vie]`.
 

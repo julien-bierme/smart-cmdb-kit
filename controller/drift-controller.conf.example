@@ -1,0 +1,21 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : drift-controller.conf.example
+# Description  : Variables de configuration pour drift-controller.bash.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT  drift-controller.conf      #
+# ------------------------------------ #
+
+INFRA_OPS_DIR="/opt/infra-ops"
+PLAYBOOK_PROBE="$INFRA_OPS_DIR/ansible/playbooks/drift-probe.yml"
+SNAPSHOTS_DIR="$INFRA_OPS_DIR/snapshots"
+DRIFT_REPORT="/var/log/infra-ops/drift-report.md"
+SNAPSHOT_MAX_AGE_DAYS="30"
+DIR_RAM="/dev/shm"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

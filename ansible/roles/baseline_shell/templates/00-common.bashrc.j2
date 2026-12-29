@@ -110,10 +110,10 @@ FN_BUILD_PROMPT()
 
   # Tag d'environnement optionnel (defini dans 99-local.bashrc)
   ENV_TAG=""
-  if [ -n "$PROMPT_ENV" ]
-  then
-    ENV_TAG="${C_MAGENTA}[${PROMPT_ENV}]${C_RESET} "
-  fi
+  #if [ -n "$PROMPT_ENV" ]
+  #then
+  #  ENV_TAG="${C_MAGENTA}[${PROMPT_ENV}]${C_RESET} "
+  #fi
 
   # Chroot eventuel
   CHROOT_TAG=""
@@ -152,7 +152,7 @@ FN_BUILD_PROMPT()
   # Titre dynamique pour les terminaux xterm/rxvt
   case "$TERM" in
     xterm*|rxvt*|screen*|tmux*)
-      PS1="\[\e]0;${CHROOT_TAG}\u@\h: \w\a\]${PS1}"
+       PS1="\[\e]0;${CHROOT_TAG}\u@\h: \w\a\]${PS1}"
       ;;
   esac
 }

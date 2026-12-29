@@ -1,0 +1,23 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : infra-ops-pull.conf.example
+# Description  : Variables de configuration pour infra-ops-pull.bash (acme-lab).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT   infra-ops-pull.conf       #
+# ------------------------------------ #
+
+# Adresse IP ou FQDN de la forge privee (RFC 2544 exemple)
+FORGE_HOST="198.18.20.10"
+FORGE_PORT="22"
+TCP_TIMEOUT="5"
+
+# Depot(s) locaux en lecture seule separes par des espaces
+# Moindre privilege : ne jamais cloner le vault documentaire sur le controleur
+REPOS_RO="/opt/infra-ops"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

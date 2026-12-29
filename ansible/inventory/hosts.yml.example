@@ -1,0 +1,67 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : hosts.yml.example
+# Description  : Inventaire Ansible multi-sites exemple (acme-lab RFC 2544).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      hosts.yml              #
+# ------------------------------------ #
+
+---
+all:
+  children:
+    # Groupe maitre cible par les playbooks Niveau 2 (hors pare-feux GUI)
+    ansible_actifs:
+      hosts:
+        ctrl-hq-01:
+        pve-hq-01:
+        forge-hq:
+        cloud-web-01:
+        cloud-mon-01:
+        siem-dr-01:
+
+    pve_nodes:
+      hosts:
+        pve-hq-01:
+
+    soc_stack:
+      hosts:
+        siem-dr-01:
+
+    cloud_wg:
+      hosts:
+        cloud-web-01:
+
+    cloud_public:
+      hosts:
+        cloud-mon-01:
+
+    site_hq:
+      hosts:
+        ctrl-hq-01:
+          ansible_connection: local
+          ansible_host: 127.0.0.1
+        pve-hq-01:
+          ansible_host: 198.18.10.10
+        forge-hq:
+          ansible_host: 198.18.20.10
+
+    site_dr:
+      hosts:
+        pbs-dr-01:
+          ansible_host: 198.18.40.10
+        siem-dr-01:
+          ansible_host: 198.18.40.20
+
+    site_cloud:
+      hosts:
+        cloud-web-01:
+          ansible_host: 198.18.120.10
+        cloud-mon-01:
+          ansible_host: 198.18.120.20
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

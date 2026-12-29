@@ -1,0 +1,20 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : 00-local-option-openssh10.conf
+# Description  : Surcharge OpenSSH 9.9+ (ML-KEM PQ et PerSourcePenalties).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      00-openssh10.conf      #
+# ------------------------------------ #
+
+KexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256
+PerSourcePenalties crash:90s authfail:10s noauth:2s grace-exceeded:30s refuseconnection:20s min:15s max:10m overflow:permissive
+{% if HARDENING_SSH_EXEMPT_NETWORKS | default([]) | length > 0 %}
+PerSourcePenaltyExemptList {{ HARDENING_SSH_EXEMPT_NETWORKS | join(',') }}
+{% endif %}
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

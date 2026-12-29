@@ -1,5 +1,5 @@
 ---
-type: procedure
+type: skill-process
 id: proc-release-public
 commande: "/release-public"
 scope: it

@@ -1,0 +1,92 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : bootstrap.yml
+# Description  : Initialisation standardisee d'un hote Linux (socle Niveau 2).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      bootstrap.yml          #
+# ------------------------------------ #
+
+---
+- name: Bootstrap socle systeme Zero-Trust (Debian/Ubuntu)
+  hosts: ansible_actifs
+  become: true
+  gather_facts: true
+  vars:
+    BOOTSTRAP_TIMEZONE: "Europe/Paris"
+    BOOTSTRAP_PACKAGES:
+      - vim
+      - sudo
+      - curl
+      - jq
+      - rsync
+      - ca-certificates
+      - traceroute
+      - htop
+      - ncdu
+    BOOTSTRAP_SUDO_SRC: "{{ playbook_dir | dirname | dirname }}/controller/sudo/ansible.sudoers.example"
+
+  tasks:
+    - name: Aligner le fuseau horaire systeme sur {{ BOOTSTRAP_TIMEZONE }}
+      ansible.builtin.command:
+        cmd: "timedatectl set-timezone {{ BOOTSTRAP_TIMEZONE }}"
+      when:
+        - ansible_facts.date_time.tz | default('') != 'CET'
+        - ansible_facts.date_time.tz | default('') != 'CEST'
+      changed_when: true
+      failed_when: false
+      tags: [timezone]
+
+    - name: Installer les paquets de base indispensables (Debian/Ubuntu)
+      ansible.builtin.apt:
+        name: "{{ BOOTSTRAP_PACKAGES }}"
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+      when: ansible_facts.os_family == 'Debian'
+      tags: [packages]
+
+    - name: Basculer sudo-rs vers sudo.ws si actif (compatibilite Ansible/sudo-io)
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          if [ -x /usr/bin/sudo.ws ] \
+            && sudo --version 2>/dev/null | head -n 1 | grep -qi 'sudo-rs'
+          then
+            update-alternatives --set sudo /usr/bin/sudo.ws
+            echo "SWITCHED_TO_SUDOWS"
+          fi
+      register: BOOTSTRAP_SUDOWS_RES
+      changed_when: "'SWITCHED_TO_SUDOWS' in (BOOTSTRAP_SUDOWS_RES.stdout | default(''))"
+      tags: [sudo]
+
+    - name: Deployer et valider /etc/sudoers.d/ansible (Zero NOPASSWD + sudo-io)
+      ansible.builtin.copy:
+        src: "{{ BOOTSTRAP_SUDO_SRC }}"
+        dest: /etc/sudoers.d/ansible
+        owner: root
+        group: root
+        mode: "0440"
+        validate: "/usr/sbin/visudo -cf %s"
+      tags: [sudo]
+
+    - name: Creer le dossier de logs sudo-io si absent
+      ansible.builtin.file:
+        path: /var/log/sudo-io
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+      tags: [sudo]
+
+  roles:
+    - role: baseline_shell
+      tags: [baseline_shell]
+    - role: hardening_ssh
+      tags: [hardening_ssh]
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

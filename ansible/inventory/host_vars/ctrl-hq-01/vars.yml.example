@@ -1,0 +1,19 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : vars.yml.example
+# Description  : Surcharges locales pour le controleur autonome ctrl-hq-01.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      vars.yml               #
+# ------------------------------------ #
+
+---
+HARDENING_SSH_ENABLE_LAN_ANSIBLE_MATCH: false
+HARDENING_SSH_SELF_CHECK_ADDR: ""
+MAINT_PRE_BACKUP_MODE: "tar-ssh"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

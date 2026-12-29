@@ -1,0 +1,18 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : 90-local-match-ansible.conf
+# Description  : Bloc Match conditionnel pour le controleur Ansible.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      90-match-ansible.conf  #
+# ------------------------------------ #
+
+Match User {{ HARDENING_SSH_ANSIBLE_USER }} Address {{ HARDENING_SSH_ANSIBLE_IP }}
+  AllowUsers {{ HARDENING_SSH_ANSIBLE_USER }}@{{ HARDENING_SSH_ANSIBLE_IP }}
+  MaxSessions {{ HARDENING_SSH_ANSIBLE_MAX_SESSIONS }}
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

@@ -1,0 +1,37 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : vars.yml.example
+# Description  : Variables globales partagees par tous les hotes Ansible.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      vars.yml               #
+# ------------------------------------ #
+
+---
+ansible_user: "ansible"
+ansible_port: 22
+ansible_ssh_private_key_file: "/home/ansible/.ssh/id_ed25519"
+
+# Role baseline_shell v2
+BASELINE_PROMPT_ENV: ""
+BASELINE_SHELL_NOHIST_USERS:
+  - "admin"
+
+# Role hardening_ssh (valeurs globales adaptees a acme-lab RFC 2544)
+HARDENING_SSH_ADMIN_ALLOW:
+  - "admin@198.18.30.0/24"
+HARDENING_SSH_ANSIBLE_IP: "198.18.10.5"
+HARDENING_SSH_EXEMPT_NETWORKS:
+  - "198.18.10.5/32"
+  - "198.18.30.0/24"
+
+# Maintenance multi-OS (daily-maintenance.yml)
+MAINT_ENABLED: true
+MAINT_PRE_BACKUP_MODE: "none"
+MAINT_APT_UPGRADE_TYPE: "safe"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

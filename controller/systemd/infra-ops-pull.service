@@ -1,0 +1,30 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : infra-ops-pull.service
+# Description  : Service systemd de synchronisation Git RO pour /opt/infra-ops.
+#
+################################################################################
+
+[Unit]
+Description=Pull Git lecture seule /opt/infra-ops (Zero-Trust)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=ansible
+Group=ansible
+ExecStart=/usr/local/sbin/infra-ops-pull.bash
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/opt/infra-ops
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

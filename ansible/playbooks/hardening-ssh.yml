@@ -1,0 +1,22 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : hardening-ssh.yml
+# Description  : Deploiement Zero-Trust OpenSSH anti-lockout sur ansible_actifs.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      hardening-ssh.yml      #
+# ------------------------------------ #
+
+---
+- name: Durcissement OpenSSH Niveau 2 sur ansible_actifs
+  hosts: ansible_actifs
+  become: true
+  gather_facts: false
+  roles:
+    - role: hardening_ssh
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

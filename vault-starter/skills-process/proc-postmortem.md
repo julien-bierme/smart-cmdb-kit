@@ -1,5 +1,5 @@
 ---
-type: procedure
+type: skill-process
 id: proc-postmortem
 commande: "/postmortem"
 scope: it

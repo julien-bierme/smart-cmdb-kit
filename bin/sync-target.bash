@@ -3,7 +3,8 @@
 # Auteur       : Julien Bierme
 # Fichier      : sync-target.bash
 # Description  : Moteur de synchronisation Niveau 1 (push, pull, diff) via SSH.
-# Usage        : sync-target.bash <push|pull|diff> [projet|machine] [--dry-run]
+# Usage        : sync-target.bash <push|pull|diff> [projet|machine]
+#                [--only-missing] [--dry-run] [-h] [-v]
 # Dependances  : bash, readlink, dirname, awk, grep, cut, sha256sum, ssh,
 #                ansible-vault, mktemp, chmod, rm, cp, mkdir
 #
@@ -14,7 +15,6 @@
 # ------------------------------------ #
 
 # Dependances #
-
 SCRIPT_CHEMIN=$(readlink -f "$0")
 SCRIPT_DIR=$(dirname "$SCRIPT_CHEMIN")
 FICHIER_CONF="$SCRIPT_DIR/sync-target.conf"
@@ -29,8 +29,9 @@ fi
 # ---------------------------------------------------------------------------- #
 
 NOM_SCRIPT="sync-target"
-VERSION_SCRIPT="1.0.0"
+VERSION_SCRIPT="1.1.0"
 MODE_DRY_RUN=0
+MODE_ONLY_MISSING=0
 ACTION=""
 FILTRE=""
 LISTE_DEPS="readlink dirname awk grep cut sha256sum ssh ansible-vault mktemp"
@@ -46,7 +47,6 @@ EX_IOERR=74
 EX_CONFIG=78
 
 TMP_DIR_RAM=""
-TMP_VAULT_PASS=""
 TMP_TARGETS=""
 TMP_DECRYPT=""
 TMP_PULL=""
@@ -59,12 +59,9 @@ SRC_LOCAL=""
 HASH_LOCAL=""
 HASH_REMOTE=""
 META_REMOTE=""
-META_ATTENDU=""
 REMOTE_TMP=""
 NB_TRAITES=0
 NB_ECARTS=0
-
-MODE_ONLY_MISSING=0
 
 # ---------------------------------------------------------------------------- #
 # Fonctions                                                                    #
@@ -77,13 +74,15 @@ MODE_ONLY_MISSING=0
 # @example FN_AIDE
 FN_AIDE()
 {
-  echo "Usage : $NOM_SCRIPT <push|pull|diff> [projet|machine] [--dry-run]"
-  echo "  push       Deploie les fichiers locaux vers la cible."
-  echo "  pull       Rapatrie les fichiers cible vers le Workspace."
-  echo "  diff       Compare empreintes sha256 et droits sans modifier."
-  echo "  --dry-run  Simule sans modifier la cible ni le Workspace."
-  echo "  -h, --help Affiche cette aide."
-  echo "  -v         Affiche la version."
+  echo "Usage : $NOM_SCRIPT <push|pull|diff> [projet|machine] [options]"
+  echo "  push            Deploie les fichiers locaux vers la cible."
+  echo "  pull            Rapatrie les fichiers cible vers le Workspace."
+  echo "  diff            Compare empreintes sha256 et droits sans modifier."
+  echo "  --only-missing  Avec pull : rapatrie uniquement les fichiers absents"
+  echo "                  localement (chiffre les type 'vault' directement en RAM)."
+  echo "  --dry-run       Simule sans modifier la cible ni le Workspace."
+  echo "  -h, --help      Affiche cette aide."
+  echo "  -v, --version   Affiche la version."
 }
 
 # @description Affiche une erreur sur stderr et quitte le script.
@@ -95,7 +94,7 @@ FN_AIDE()
 FN_ANOMALIE()
 {
   echo "[ERREUR] $2" >&2
-  exit $1
+  exit "$1"
 }
 
 # @description Verifie la presence des binaires requis.
@@ -108,7 +107,7 @@ FN_VERIFIER_DEPS()
 {
   for DEP in $1
   do
-    if ! command -v $DEP >/dev/null 2>&1
+    if ! command -v "$DEP" >/dev/null 2>&1
     then
       FN_ANOMALIE $EX_UNAVAILABLE "Dependance manquante : $DEP"
     fi
@@ -136,9 +135,9 @@ FN_NETTOYER()
   fi
 }
 
-# @description Demande le mot de passe vault en RAM et dechiffre targets.
+# @description Dechiffre targets.vault.csv en RAM via vault-pass-client.bash.
 # @arg Aucun.
-# @stdout Invite de mot de passe sur stderr.
+# @stdout Invite de mot de passe eventuelle sur /dev/tty.
 # @exitcode 0 Si le dechiffrement reussit.
 # @exitcode 65 Si le mot de passe est incorrect.
 # @example FN_CHARGER_TARGETS
@@ -175,7 +174,7 @@ FN_CHARGER_TARGETS()
 # @stdout Aucun.
 # @exitcode 0 Si la machine est trouvee.
 # @exitcode 66 Si la machine est absente de targets.vault.csv.
-# @example FN_RESOUDRE_CIBLE "machine"
+# @example FN_RESOUDRE_CIBLE "cloud-web-01"
 FN_RESOUDRE_CIBLE()
 {
   LIGNE_T=$(awk -F';' -v M="$1" 'NR > 1 && $1 == M { print $0 }' \
@@ -205,7 +204,7 @@ FN_RESOUDRE_CIBLE()
 # @stdout Aucun.
 # @exitcode 0 Si le fichier source est pret dans SRC_LOCAL.
 # @exitcode 66 Si le fichier source est introuvable.
-# @example FN_PREPARER_SOURCE "repo" "linux/btc-script/src/script.sh"
+# @example FN_PREPARER_SOURCE "repo" "linux/app/src/script.sh"
 FN_PREPARER_SOURCE()
 {
   if [ "$1" = "repo" ]
@@ -222,7 +221,8 @@ FN_PREPARER_SOURCE()
       FN_ANOMALIE $EX_NOINPUT "Fichier vault introuvable : $CHEMIN_V"
     fi
     TMP_DECRYPT=$(mktemp "$TMP_DIR_RAM/dec.XXXXXX")
-    if !  OPS_VAULT_KEY="infra" ansible-vault view --vault-password-file "$VAULT_CLIENT" \
+    if ! OPS_VAULT_KEY="infra" ansible-vault view \
+      --vault-password-file "$VAULT_CLIENT" \
       "$CHEMIN_V" > "$TMP_DECRYPT" 2>/dev/null
     then
       FN_ANOMALIE $EX_DATAERR "Echec dechiffrement : $CHEMIN_V"
@@ -257,7 +257,7 @@ FN_NORM_DROITS()
 # @arg $6 string droits octaux.
 # @stdout Statut OK ou DERIVE de la cible.
 # @exitcode 0 Toujours.
-# @example FN_ACTION_DIFF "machine" "repo" "src" "/opt/a" "root:root" "0750"
+# @example FN_ACTION_DIFF "srv-01" "repo" "src" "/opt/a" "root:root" "0750"
 FN_ACTION_DIFF()
 {
   if [ "$2" = "repo" ]
@@ -296,7 +296,7 @@ FN_ACTION_DIFF()
 
   if [ "$HASH_REMOTE" = "ABSENT" ] || [ -z "$HASH_REMOTE" ]
   then
-    echo "[DERIVE] $1 : $4 (absent sur la cible)"
+    echo "[DERIVE] $1 : $4 (absent sur la cible ou hote injoignable)"
     NB_ECARTS=$((NB_ECARTS + 1))
     return $EX_OK
   fi
@@ -333,13 +333,13 @@ FN_ACTION_DIFF()
 # @stdout Statut du deploiement.
 # @exitcode 0 Si le deploiement reussit.
 # @exitcode 74 Si le transfert ou l'installation echoue.
-# @example FN_ACTION_PUSH "machine" "repo" "src" "/opt/a" "root:root" "0750" "none"
+# @example FN_ACTION_PUSH "srv-01" "repo" "src" "/opt/a" "root:root" "0750" "none"
 FN_ACTION_PUSH()
 {
   FN_RESOUDRE_CIBLE "$1"
   FN_PREPARER_SOURCE "$2" "$3"
 
-  if [ $MODE_DRY_RUN -eq 1 ]
+  if [ "$MODE_DRY_RUN" -eq 1 ]
   then
     echo "[DRY-RUN] PUSH $3 -> $1:$4 ($5 $6, post=$7)"
     return $EX_OK
@@ -383,7 +383,7 @@ FN_ACTION_PUSH()
   echo "[PUSH OK] $1 : $4"
 }
 
-# @description Rapatrie un fichier de la cible vers le Workspace (hors vault).
+# @description Rapatrie un fichier cible (et chiffre type vault en RAM si --only-missing).
 # @arg $1 string machine.
 # @arg $2 string type_source.
 # @arg $3 string chemin_source.
@@ -391,7 +391,7 @@ FN_ACTION_PUSH()
 # @stdout Statut du rapatriement.
 # @exitcode 0 Si le rapatriement reussit.
 # @exitcode 74 Si la lecture distante echoue.
-# @example FN_ACTION_PULL "machine" "infra" "configs/a.conf" "/etc/a.conf"
+# @example FN_ACTION_PULL "srv-01" "infra" "configs/a.conf" "/etc/a.conf"
 FN_ACTION_PULL()
 {
   if [ "$2" = "repo" ]
@@ -401,19 +401,19 @@ FN_ACTION_PULL()
     DEST_LOCAL="$INFRA_OPS_DIR/$3"
   fi
 
-  if [ $MODE_ONLY_MISSING -eq 1 ] && [ -f "$DEST_LOCAL" ]
+  if [ "$MODE_ONLY_MISSING" -eq 1 ] && [ -f "$DEST_LOCAL" ]
   then
     echo "[EXISTE] $DEST_LOCAL (ignore par --only-missing)"
     return $EX_OK
   fi
 
-  if [ "$2" = "vault" ] && [ $MODE_ONLY_MISSING -eq 0 ]
+  if [ "$2" = "vault" ] && [ "$MODE_ONLY_MISSING" -eq 0 ]
   then
     echo "[IGNORE] Pull interdit pour type vault sans --only-missing : $3"
     return $EX_OK
   fi
 
-  if [ $MODE_DRY_RUN -eq 1 ]
+  if [ "$MODE_DRY_RUN" -eq 1 ]
   then
     if [ "$2" = "vault" ]
     then
@@ -510,7 +510,8 @@ if [ "$ACTION" = "push" ] && [ -z "$FILTRE" ]
 then
   FN_ANOMALIE $EX_USAGE "Specifiez un projet ou une machine pour push."
 fi
-if [ "$ACTION" = "pull" ] && [ -z "$FILTRE" ] && [ $MODE_ONLY_MISSING -eq 0 ]
+
+if [ "$ACTION" = "pull" ] && [ -z "$FILTRE" ] && [ "$MODE_ONLY_MISSING" -eq 0 ]
 then
   FN_ANOMALIE $EX_USAGE "Specifiez une cible pour pull (ou utilisez --only-missing)."
 fi
@@ -572,7 +573,7 @@ do
 done
 IFS="$OLD_IFS"
 
-if [ $NB_TRAITES -eq 0 ]
+if [ "$NB_TRAITES" -eq 0 ]
 then
   echo "Aucune entree active trouvee dans deploy-map.csv pour : $FILTRE"
   exit $EX_OK

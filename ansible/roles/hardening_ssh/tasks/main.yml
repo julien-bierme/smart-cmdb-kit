@@ -1,0 +1,307 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : tasks/main.yml
+# Description  : Durcissement OpenSSH anti-lockout (sshd -t + rollback complet).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      tasks/main.yml         #
+# ------------------------------------ #
+
+---
+- name: Detecter la version d'OpenSSH et l'etat de ssh.socket sur la cible
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      VER_RAW=$(ssh -V 2>&1 | sed -n 's/^OpenSSH_\([0-9]\+\)\.\([0-9]\+\).*/\1.\2/p')
+      SOCK_EXISTS="false"
+      SOCK_ACTIVE="false"
+      if systemctl list-unit-files ssh.socket --no-legend 2>/dev/null | grep -q '^ssh\.socket'
+      then
+        SOCK_EXISTS="true"
+      fi
+      if systemctl is-active --quiet ssh.socket 2>/dev/null
+      then
+        SOCK_ACTIVE="true"
+      fi
+      printf '%s|%s|%s\n' "${VER_RAW:-0.0}" "$SOCK_EXISTS" "$SOCK_ACTIVE"
+  register: HARDENING_SSH_PROBE_RAW
+  changed_when: false
+  check_mode: false
+  tags: [ssh, check]
+
+- name: Calculer la compatibilite OpenSSH 9.9+ et l'etat initial de ssh.socket
+  ansible.builtin.set_fact:
+    HARDENING_SSH_MAJOR: "{{ ((HARDENING_SSH_PROBE_RAW.stdout | trim).split('|')[0]).split('.')[0] | int }}"
+    HARDENING_SSH_MINOR: "{{ ((HARDENING_SSH_PROBE_RAW.stdout | trim).split('|')[0]).split('.')[1] | int }}"
+    HARDENING_SSH_HAS_SOCKET: "{{ ((HARDENING_SSH_PROBE_RAW.stdout | trim).split('|')[1]) == 'true' }}"
+    HARDENING_SSH_WAS_SOCKET: "{{ ((HARDENING_SSH_PROBE_RAW.stdout | trim).split('|')[2]) == 'true' }}"
+  tags: [ssh, check]
+
+- name: Evaluer l'activation de la surcharge OpenSSH 9.9+
+  ansible.builtin.set_fact:
+    HARDENING_SSH_IS_99_PLUS: >-
+      {{
+        (HARDENING_SSH_MAJOR | int > 9)
+        or (HARDENING_SSH_MAJOR | int == 9 and HARDENING_SSH_MINOR | int >= 9)
+      }}
+  tags: [ssh, check]
+
+- name: Verifier sur le controleur les fichiers supplementaires declares
+  ansible.builtin.stat:
+    path: "{{ item.src }}"
+  loop: "{{ HARDENING_SSH_EXTRA_FILES | default([]) }}"
+  loop_control:
+    label: "{{ item.dest }}"
+  delegate_to: localhost
+  become: false
+  register: HARDENING_SSH_EXTRA_STATS
+  tags: [ssh, check]
+
+- name: Echouer avant toute modification si un fichier extra SSH manque
+  ansible.builtin.assert:
+    that:
+      - item.stat.exists
+    fail_msg: "Fichier extra SSH introuvable : {{ item.item.src }}"
+  loop: "{{ HARDENING_SSH_EXTRA_STATS.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.dest }}"
+  tags: [ssh, check]
+
+- name: Sauvegarder /etc/ssh/sshd_config.d avant modification (anti-lockout)
+  ansible.builtin.shell:
+    executable: /bin/bash
+    cmd: |
+      rm -rf "{{ HARDENING_SSH_BACKUP_DIR }}"
+      mkdir -p "{{ HARDENING_SSH_BACKUP_DIR }}"
+      chmod 0700 "{{ HARDENING_SSH_BACKUP_DIR }}"
+      cp -a "{{ HARDENING_SSH_DIR }}/." "{{ HARDENING_SSH_BACKUP_DIR }}/"
+  changed_when: false
+  when: not ansible_check_mode
+  tags: [ssh]
+
+- name: Deploiement transactionnel SSH avec validation sshd -t et rollback complet
+  block:
+    - name: Garantir la presence des dossiers /etc/ssh/sshd_config.d et /run/sshd
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ HARDENING_SSH_DIR }}"
+        - "/run/sshd"
+      tags: [ssh]
+
+    - name: Deployer le socle 01-zero-trust.conf
+      ansible.builtin.template:
+        src: 01-zero-trust.conf.j2
+        dest: "{{ HARDENING_SSH_DIR }}/01-zero-trust.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      register: HARDENING_SSH_BASE_RES
+      tags: [ssh]
+
+    - name: Deployer 00-local-option-openssh10.conf si OpenSSH >= 9.9
+      ansible.builtin.template:
+        src: 00-local-option-openssh10.conf.j2
+        dest: "{{ HARDENING_SSH_DIR }}/00-local-option-openssh10.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      register: HARDENING_SSH_PQ_RES
+      when: HARDENING_SSH_IS_99_PLUS | bool
+      tags: [ssh]
+
+    - name: Deployer 90-local-match-ansible.conf pour le controleur
+      ansible.builtin.template:
+        src: 90-local-match-ansible.conf.j2
+        dest: "{{ HARDENING_SSH_DIR }}/90-local-match-ansible.conf"
+        owner: root
+        group: root
+        mode: "0644"
+      register: HARDENING_SSH_MATCH_RES
+      when:
+        - HARDENING_SSH_ENABLE_LAN_ANSIBLE_MATCH | bool
+        - (HARDENING_SSH_ANSIBLE_IP | default('')) != ''
+      tags: [ssh]
+
+    - name: Deployer les drop-ins supplementaires propres au groupe ou a l'hote
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ HARDENING_SSH_DIR }}/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: "{{ HARDENING_SSH_EXTRA_FILES | default([]) }}"
+      loop_control:
+        label: "{{ item.dest }}"
+      register: HARDENING_SSH_EXTRA_RES
+      tags: [ssh]
+
+    - name: Purger les drop-ins SSH obsoletes declares
+      ansible.builtin.file:
+        path: "{{ HARDENING_SSH_DIR }}/{{ item }}"
+        state: absent
+      loop: "{{ HARDENING_SSH_OBSOLETE_FILES | default([]) }}"
+      register: HARDENING_SSH_PURGE_RES
+      tags: [ssh, cleanup]
+
+    - name: Valider la configuration complete OpenSSH (ordre lexical inclus)
+      ansible.builtin.command:
+        cmd: /usr/sbin/sshd -t
+      changed_when: false
+      when: not ansible_check_mode
+      tags: [ssh, check]
+
+    - name: Verifier que le compte ansible reste autorise (anti-lockout sshd -T)
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          OUT=$(/usr/sbin/sshd -T -C "user={{ HARDENING_SSH_SELF_CHECK_USER }},addr={{ HARDENING_SSH_SELF_CHECK_ADDR }},host=controller")
+          grep -iq '^pubkeyauthentication yes$' <<< "$OUT" || exit 1
+          if grep -iqE "^denyusers .*\b{{ HARDENING_SSH_SELF_CHECK_USER }}\b" <<< "$OUT"
+          then
+            exit 2
+          fi
+          if grep -iq '^allowusers ' <<< "$OUT"
+          then
+            grep -iqE "^allowusers .*\b{{ HARDENING_SSH_SELF_CHECK_USER }}(@|[[:space:]]|$)" <<< "$OUT" || exit 3
+          fi
+      changed_when: false
+      when:
+        - not ansible_check_mode
+        - (HARDENING_SSH_SELF_CHECK_ADDR | default('')) != ''
+        - (ansible_connection | default('ssh')) != 'local'
+      tags: [ssh, check]
+
+    - name: Creer le drop-in systemd After= si ListenAddress depend d'un VPN
+      ansible.builtin.file:
+        path: /etc/systemd/system/ssh.service.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      when: (HARDENING_SSH_SYSTEMD_AFTER_UNIT | default('')) != ''
+      tags: [ssh, systemd]
+
+    - name: Ecrire /etc/systemd/system/ssh.service.d/after-vpn.conf
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/ssh.service.d/after-vpn.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          After={{ HARDENING_SSH_SYSTEMD_AFTER_UNIT }}
+          Wants={{ HARDENING_SSH_SYSTEMD_AFTER_UNIT }}
+      register: HARDENING_SSH_UNIT_RES
+      when: (HARDENING_SSH_SYSTEMD_AFTER_UNIT | default('')) != ''
+      tags: [ssh, systemd]
+
+    - name: Desactiver et arreter ssh.socket avant masquage (libere RequiredBy)
+      ansible.builtin.systemd:
+        name: ssh.socket
+        enabled: false
+        state: stopped
+      register: HARDENING_SSH_SOCK_STOP_RES
+      when:
+        - HARDENING_SSH_DISABLE_SOCKET | bool
+        - HARDENING_SSH_HAS_SOCKET | bool
+      tags: [ssh, systemd]
+
+    - name: Purger l'eventuel lien orphelin ssh.service.requires/ssh.socket
+      ansible.builtin.file:
+        path: /etc/systemd/system/ssh.service.requires/ssh.socket
+        state: absent
+      register: HARDENING_SSH_REQ_RES
+      when:
+        - HARDENING_SSH_DISABLE_SOCKET | bool
+        - HARDENING_SSH_HAS_SOCKET | bool
+      tags: [ssh, systemd]
+
+    - name: Masquer ssh.socket apres liberation de RequiredBy
+      ansible.builtin.systemd:
+        name: ssh.socket
+        masked: true
+        daemon_reload: true
+      register: HARDENING_SSH_SOCK_MASK_RES
+      when:
+        - HARDENING_SSH_DISABLE_SOCKET | bool
+        - HARDENING_SSH_HAS_SOCKET | bool
+      tags: [ssh, systemd]
+
+    - name: Garantir ssh.service active apres bascule hors ssh.socket
+      ansible.builtin.systemd:
+        name: ssh.service
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+      tags: [ssh, systemd]
+
+    - name: Recharger ou redemarrer ssh.service apres validation complete
+      ansible.builtin.systemd:
+        name: ssh.service
+        state: "{{ 'restarted' if ((HARDENING_SSH_SOCK_STOP_RES is changed) or (HARDENING_SSH_SOCK_MASK_RES is changed) or (HARDENING_SSH_REQ_RES is changed)) else 'reloaded' }}"
+        daemon_reload: "{{ (HARDENING_SSH_UNIT_RES is changed) or (HARDENING_SSH_SOCK_MASK_RES is changed) or (HARDENING_SSH_REQ_RES is changed) }}"
+      when:
+        - not ansible_check_mode
+        - (HARDENING_SSH_BASE_RES is changed) or (HARDENING_SSH_PQ_RES is changed) or (HARDENING_SSH_MATCH_RES is changed) or (HARDENING_SSH_EXTRA_RES is changed) or (HARDENING_SSH_PURGE_RES is changed) or (HARDENING_SSH_UNIT_RES is changed) or (HARDENING_SSH_SOCK_STOP_RES is changed) or (HARDENING_SSH_SOCK_MASK_RES is changed) or (HARDENING_SSH_REQ_RES is changed)
+      tags: [ssh]
+
+    - name: Verifier qu'un daemon ecoute effectivement sur le port 22
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          ss -tlnH '( sport = :22 )' | grep -q ':22'
+      changed_when: false
+      when: not ansible_check_mode
+      tags: [ssh, check]
+
+  rescue:
+    - name: ROLLBACK - Restaurer /etc/ssh/sshd_config.d et retablir le port 22
+      ansible.builtin.shell:
+        executable: /bin/bash
+        cmd: |
+          install -d -m 0755 -o root -g root /run/sshd
+          if [ -d "{{ HARDENING_SSH_BACKUP_DIR }}" ]
+          then
+            rm -f "{{ HARDENING_SSH_DIR }}"/*.conf
+            cp -a "{{ HARDENING_SSH_BACKUP_DIR }}/." "{{ HARDENING_SSH_DIR }}/"
+            /usr/sbin/sshd -t || true
+          fi
+          systemctl daemon-reload
+          systemctl start ssh.service 2>/dev/null || true
+          if ! ss -tlnH '( sport = :22 )' | grep -q ':22'
+          then
+            if [ "{{ HARDENING_SSH_WAS_SOCKET | default(false) | lower }}" = "true" ]
+            then
+              systemctl unmask ssh.socket 2>/dev/null || true
+              systemctl enable --now ssh.socket 2>/dev/null || true
+            fi
+          fi
+          ss -tlnH '( sport = :22 )' | grep -q ':22'
+      when: not ansible_check_mode
+      tags: [ssh]
+
+    - name: Signaler l'echec et la restauration anti-lockout
+      ansible.builtin.fail:
+        msg: "Echec validation ou demarrage OpenSSH sur {{ inventory_hostname }} : rollback effectue et port 22 retabli."
+      tags: [ssh]
+
+  always:
+    - name: Nettoyer la sauvegarde temporaire /etc/ssh/sshd_config.d
+      ansible.builtin.file:
+        path: "{{ HARDENING_SSH_BACKUP_DIR }}"
+        state: absent
+      changed_when: false
+      when: not ansible_check_mode
+      tags: [ssh]
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

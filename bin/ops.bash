@@ -5,7 +5,7 @@
 # Description  : Cockpit interactif fzf et CLI pour piloter les outils CMDB.
 # Usage        : ops.bash [commande] [args...] [--no-fzf] [-h] [-v]
 # Dependances  : bash, readlink, dirname, basename, awk, grep, cut, find,
-#                sort, mktemp, chmod, rm, cat, git, ansible-vault
+#                sort, mktemp, mkdir, chmod, rm, cat, git, ansible-vault
 #
 ################################################################################
 
@@ -14,7 +14,6 @@
 # ------------------------------------ #
 
 # Dependances #
-
 SCRIPT_CHEMIN=$(readlink -f "$0")
 SCRIPT_DIR=$(dirname "$SCRIPT_CHEMIN")
 FICHIER_CONF="$SCRIPT_DIR/ops.conf"
@@ -29,9 +28,9 @@ fi
 # ---------------------------------------------------------------------------- #
 
 NOM_SCRIPT="ops"
-VERSION_SCRIPT="1.0.0"
-LISTE_DEPS="readlink dirname basename awk grep cut find sort mktemp chmod rm"
-LISTE_DEPS="$LISTE_DEPS cat git ansible-vault"
+VERSION_SCRIPT="2.0.0"
+LISTE_DEPS="readlink dirname basename awk grep cut find sort mktemp mkdir"
+LISTE_DEPS="$LISTE_DEPS chmod rm cat git ansible-vault"
 
 # Codes retour conformes a sysexits.h
 EX_OK=0
@@ -46,11 +45,10 @@ FORCE_NO_FZF=0
 MODE_PREVIEW=0
 PREVIEW_ID=""
 CMD_DIRECTE=""
-ARG_EXTRA=""
+ARGS_EXTRA=()
 
 TMP_DIR_RAM=""
 DERNIER_CHOIX=""
-VP_RESOLU=""
 EDITEUR_ACTIF="vim"
 
 # ---------------------------------------------------------------------------- #
@@ -64,17 +62,17 @@ EDITEUR_ACTIF="vim"
 # @example FN_AIDE
 FN_AIDE()
 {
-  echo "Usage : $NOM_SCRIPT [commande] [cible] [--no-fzf] [-h] [-v]"
+  echo "Usage : $NOM_SCRIPT [commande] [cible/options...] [--no-fzf] [-h] [-v]"
   echo "  Sans argument  : ouvre le cockpit interactif (fzf ou menu Bash)."
-  echo "  sync [org]     : synchronise Forgejo -> Workspace (ws-sync)."
+  echo "  sync [org]     : previsualise (--dry-run) puis synchro Forge -> Workspace."
   echo "  push [cible]   : controle, commit et push groupes (ws-push)."
   echo "  diff [cible]   : compare les fichiers Niveau 1 (sync-target diff)."
-  echo "  deploy [cible] : deploie en Niveau 1 (sync-target push)."
-  echo "  pull [cible]   : rapatrie une modif SSH (sync-target pull)."
-  echo "  drift [cible]  : audit de derive 3 couches (drift-check)."
+  echo "  deploy [cible] : affiche le diff puis deploie en Niveau 1 (sync-target push)."
+  echo "  pull [args...] : rapatrie depuis une cible (--only-missing, --dry-run)."
+  echo "  drift [args..] : audit de derive 3 couches (drift-check)."
   echo "  ssot           : regenere Mermaid et tables AUTO (ssot-gen)."
   echo "  new            : assistant de creation projet (proj-new)."
-  echo "  vault          : consulte, edite ou rekey un fichier .vault.*."
+  echo "  vault          : cree, consulte, edite ou rekey un fichier ansible-vault."
   echo "  doc            : affiche la mini-doc et les guides quotidiens."
   echo "  --no-fzf       : force le menu numerote Bash natif."
   echo "  -h, --help     : affiche cette aide."
@@ -90,7 +88,7 @@ FN_AIDE()
 FN_ANOMALIE()
 {
   echo "[ERREUR] $2" >&2
-  exit $1
+  exit "$1"
 }
 
 # @description Verifie la presence des binaires requis.
@@ -103,7 +101,7 @@ FN_VERIFIER_DEPS()
 {
   for DEP in $1
   do
-    if ! command -v $DEP >/dev/null 2>&1
+    if ! command -v "$DEP" >/dev/null 2>&1
     then
       FN_ANOMALIE $EX_UNAVAILABLE "Dependance manquante : $DEP"
     fi
@@ -132,7 +130,7 @@ FN_ETAT_CLE()
 {
   if [ "$1" = "infra" ] && [ -r "$PI_VAULT_PASS_FILE" ]
   then
-    echo "Pi /etc/ansible"
+    echo "Controleur /etc/ansible"
     return $EX_OK
   fi
 
@@ -170,8 +168,8 @@ FN_AFFICHER_PREVIEW()
   if [ "$1" = "sync" ]
   then
     echo "OUTIL : ws-sync.bash (cle admin)"
-    echo "ROLE  : Interroge Forgejo, clone les depots manquants,"
-    echo "        pull --ff-only sur les depots propres et synchro AGENTS.md."
+    echo "ROLE  : Previsualise (--dry-run), demande confirmation, clone les"
+    echo "        depots manquants, pull --ff-only et synchro AGENTS.md."
     echo ""
     echo "Organisations locales presentes :"
     ls -1 "$WORKSPACE_ROOT" 2>/dev/null | grep -v '^AGENTS.md$'
@@ -182,7 +180,7 @@ FN_AFFICHER_PREVIEW()
   then
     echo "OUTIL : ws-push.bash (aucune cle requise)"
     echo "ROLE  : Propose ssot-gen, verifie l'absence de fuite locale,"
-    echo "        affiche le diff puis commit et push vers Forgejo."
+    echo "        affiche le diff puis commit et push vers la forge."
     echo ""
     echo "Depots actuellement modifies :"
     NB_M=0
@@ -216,12 +214,12 @@ FN_AFFICHER_PREVIEW()
     echo "OUTIL : sync-target.bash (cle infra + SSH strict)"
     echo "ROLE  : Deploiement Niveau 1 pilote par deploy-map.csv."
     echo "  diff   : compare sha256sum et droits sans rien ecrire."
-    echo "  deploy : pousse code + conf + vault (RAM) et post_cmd."
-    echo "  pull   : rapatrie une modif SSH urgente dans le Workspace."
+    echo "  deploy : lance diff puis pousse code + conf + vault (RAM)."
+    echo "  pull   : rapatrie une modif SSH (--only-missing disponible)."
     echo ""
     echo "Entrees actives dans deploy-map.csv :"
     awk -F';' 'NR > 1 && $9 == "true" {
-      printf "  * %-14s -> %-15s (%s)\n", $1, $2, $3
+      printf "  * %-16s -> %-15s (%s)\n", $1, $2, $3
     }' "$CSV_DEPLOY" 2>/dev/null | sort -u
     return $EX_OK
   fi
@@ -253,7 +251,7 @@ FN_AFFICHER_PREVIEW()
   if [ "$1" = "new" ]
   then
     echo "OUTIL : proj-new.bash (cle admin)"
-    echo "ROLE  : Cree un projet en cascade : depot Forgejo, squelette local,"
+    echo "ROLE  : Cree un projet en cascade : depot Forge, squelette local,"
     echo "        dossier prod infra-ops, deploy-map.csv et fiche projet."
     return $EX_OK
   fi
@@ -261,14 +259,12 @@ FN_AFFICHER_PREVIEW()
   if [ "$1" = "vault" ]
   then
     echo "OUTIL : Gestionnaire ansible-vault (2 cles : infra et admin)"
-    echo "ROLE  : Liste tous les fichiers .vault.* de core/infra-ops/"
-    echo "        et applique automatiquement la bonne cle (view/edit/rekey)."
+    echo "ROLE  : Cree un nouveau coffre (NEW_VAULT) ou gere les fichiers"
+    echo "        chiffres existants (view / edit / rekey)."
     echo ""
     echo "Fichiers chiffres detectes :"
-    find "$INFRA_OPS_DIR" -type f \( -name '*.vault.*' -o -name 'vault.yml' \) \
-      | sort | while read -r L_V; do :; done 2>/dev/null
-    for FIC_V in $(find "$INFRA_OPS_DIR" -type f \
-      \( -name '*.vault.*' -o -name 'vault.yml' \) | sort)
+    for FIC_V in $(find "$INFRA_OPS_DIR" -path '*/.git' -prune -o \
+      -type f \( -name '*.vault.*' -o -name 'vault.yml' \) -print | sort)
     do
       echo "  * ${FIC_V#$INFRA_OPS_DIR/}"
     done
@@ -324,7 +320,7 @@ FN_CHOISIR_ITEM()
 
   echo ""
   echo "=== $1 ==="
-  awk -F'|' '{ printf "  %2d) %-18s - %s\n", NR, $1, $2 }' "$2"
+  awk -F'|' '{ printf "  %2d) %-20s - %s\n", NR, $1, $2 }' "$2"
   echo "   0) Retour / Annuler"
   printf "Choix [numero] : "
   read -r NUM_SEL
@@ -390,18 +386,39 @@ FN_LISTER_MACHINES_INV()
   }' "$CSV_INVENTORY" | sort >> "$1"
 }
 
-# @description Action sync : lance ws-sync.bash avec choix optionnel d'org.
-# @arg $1 string Organisation optionnelle passee en CLI.
+# @description Verifie si une option figure deja dans une liste d'arguments.
+# @arg $1 string Option recherchee (ex: --dry-run).
+# @arg $@ string Arguments a inspecter.
+# @stdout Aucun.
+# @exitcode 0 Option presente, 1 sinon.
+# @example FN_HAS_ARG "--dry-run" "$@"
+FN_HAS_ARG()
+{
+  RECH="$1"
+  shift
+  for A_IT in "$@"
+  do
+    if [ "$A_IT" = "$RECH" ]
+    then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# @description Action sync : previsualise (--dry-run) puis confirme ws-sync.
+# @arg $@ string Arguments optionnels passes en CLI.
 # @stdout Sortie de ws-sync.bash.
 # @exitcode 0 Toujours.
-# @example FN_ACTION_SYNC ""
+# @example FN_ACTION_SYNC "$@"
 FN_ACTION_SYNC()
 {
-  CIBLE_ORG="$1"
-  if [ -z "$CIBLE_ORG" ] && [ -z "$CMD_DIRECTE" ]
+  SYNC_ARGS=("$@")
+
+  if [ ${#SYNC_ARGS[@]} -eq 0 ] && [ -z "$CMD_DIRECTE" ]
   then
     TMP_L="$TMP_DIR_RAM/orgs.list"
-    echo "ALL|Toutes les organisations Forgejo" > "$TMP_L"
+    echo "ALL|Toutes les organisations Forge" > "$TMP_L"
     for ORG_I in $ORGS_DISPO
     do
       echo "$ORG_I|Organisation $ORG_I uniquement" >> "$TMP_L"
@@ -410,26 +427,42 @@ FN_ACTION_SYNC()
     then
       return $EX_OK
     fi
-    CIBLE_ORG="$DERNIER_CHOIX"
+    if [ "$DERNIER_CHOIX" != "ALL" ]
+    then
+      SYNC_ARGS=("$DERNIER_CHOIX")
+    fi
   fi
 
-  if [ "$CIBLE_ORG" = "ALL" ] || [ -z "$CIBLE_ORG" ]
+  if FN_HAS_ARG "--dry-run" "${SYNC_ARGS[@]}"
   then
-     bash "$TOOLS_DIR/ws-sync.bash"
-  else
-     bash "$TOOLS_DIR/ws-sync.bash" "$CIBLE_ORG"
+    bash "$TOOLS_DIR/ws-sync.bash" "${SYNC_ARGS[@]}"
+    return $EX_OK
   fi
+
+  echo "[PREVISUALISATION] ws-sync.bash ${SYNC_ARGS[*]} --dry-run"
+  bash "$TOOLS_DIR/ws-sync.bash" "${SYNC_ARGS[@]}" --dry-run
+
+  printf "Confirmer la synchronisation reelle ? [o/N] : "
+  read -r CONF_S
+  if [ "$CONF_S" != "o" ] && [ "$CONF_S" != "O" ]
+  then
+    echo "[ANNULE] Aucune synchronisation effectuee."
+    return $EX_OK
+  fi
+
+  bash "$TOOLS_DIR/ws-sync.bash" "${SYNC_ARGS[@]}"
 }
 
 # @description Action push : lance ws-push.bash sur tout ou un depot modifie.
-# @arg $1 string Filtre optionnel passe en CLI.
+# @arg $@ string Filtre ou options passes en CLI.
 # @stdout Sortie de ws-push.bash.
 # @exitcode 0 Toujours.
-# @example FN_ACTION_PUSH ""
+# @example FN_ACTION_PUSH "$@"
 FN_ACTION_PUSH()
 {
-  CIBLE_P="$1"
-  if [ -z "$CIBLE_P" ] && [ -z "$CMD_DIRECTE" ]
+  PUSH_ARGS=("$@")
+
+  if [ ${#PUSH_ARGS[@]} -eq 0 ] && [ -z "$CMD_DIRECTE" ]
   then
     TMP_L="$TMP_DIR_RAM/repos.list"
     echo "ALL|Tous les depots modifies du Workspace" > "$TMP_L"
@@ -456,32 +489,31 @@ FN_ACTION_PUSH()
     then
       return $EX_OK
     fi
-    CIBLE_P="$DERNIER_CHOIX"
+    if [ "$DERNIER_CHOIX" != "ALL" ]
+    then
+      PUSH_ARGS=("$DERNIER_CHOIX")
+    fi
   fi
 
-  if [ "$CIBLE_P" = "ALL" ] || [ -z "$CIBLE_P" ]
-  then
-    bash "$TOOLS_DIR/ws-push.bash"
-  else
-    bash "$TOOLS_DIR/ws-push.bash" "$CIBLE_P"
-  fi
+  bash "$TOOLS_DIR/ws-push.bash" "${PUSH_ARGS[@]}"
 }
 
 # @description Action Niveau 1 : lance sync-target (diff, push ou pull).
 # @arg $1 string Sous-commande sync-target : diff, push ou pull.
-# @arg $2 string Cible optionnelle passee en CLI.
+# @arg $@ string Cible et options optionnelles passees en CLI.
 # @stdout Sortie de sync-target.bash.
 # @exitcode 0 Toujours.
-# @example FN_ACTION_SYNC_TARGET "diff" ""
+# @example FN_ACTION_SYNC_TARGET "diff" "$@"
 FN_ACTION_SYNC_TARGET()
 {
   SOUS_CMD="$1"
-  CIBLE_T="$2"
+  shift
+  ST_ARGS=("$@")
 
-  if [ -z "$CIBLE_T" ]
+  if [ ${#ST_ARGS[@]} -eq 0 ]
   then
     TMP_L="$TMP_DIR_RAM/deploy.list"
-    if [ "$SOUS_CMD" = "diff" ]
+    if [ "$SOUS_CMD" = "diff" ] || [ "$SOUS_CMD" = "pull" ]
     then
       FN_LISTER_CIBLES_DEPLOY "$TMP_L" 1
     else
@@ -492,40 +524,75 @@ FN_ACTION_SYNC_TARGET()
       return $EX_OK
     fi
     CIBLE_T="$DERNIER_CHOIX"
+
+    if [ "$SOUS_CMD" = "pull" ]
+    then
+      TMP_OPT="$TMP_DIR_RAM/pull_opt.list"
+      echo "MISSING_DRY|Simulation --only-missing --dry-run (recommande)" > "$TMP_OPT"
+      echo "MISSING|Rapatrier uniquement les fichiers absents (--only-missing)" >> "$TMP_OPT"
+      if [ "$CIBLE_T" != "ALL" ]
+      then
+        echo "FULL_DRY|Simulation pull complet (--dry-run)" >> "$TMP_OPT"
+        echo "FULL|Pull complet avec ecrasement local (hors vault)" >> "$TMP_OPT"
+      fi
+      if ! FN_CHOISIR_ITEM "Mode de rapatriement ($CIBLE_T)" "$TMP_OPT" 0
+      then
+        return $EX_OK
+      fi
+      if [ "$CIBLE_T" != "ALL" ]
+      then
+        ST_ARGS=("$CIBLE_T")
+      fi
+      if [ "$DERNIER_CHOIX" = "MISSING_DRY" ]
+      then
+        ST_ARGS+=(--only-missing --dry-run)
+      elif [ "$DERNIER_CHOIX" = "MISSING" ]
+      then
+        ST_ARGS+=(--only-missing)
+      elif [ "$DERNIER_CHOIX" = "FULL_DRY" ]
+      then
+        ST_ARGS+=(--dry-run)
+      fi
+    elif [ "$CIBLE_T" != "ALL" ]
+    then
+      ST_ARGS=("$CIBLE_T")
+    fi
   fi
 
   if [ "$SOUS_CMD" = "push" ]
   then
-    echo "[SIMULATION] sync-target push $CIBLE_T --dry-run"
-      bash "$TOOLS_DIR/sync-target.bash" push "$CIBLE_T" --dry-run
-    printf "Confirmer le deploiement reel sur %s ? [o/N] : " "$CIBLE_T"
+    if FN_HAS_ARG "--dry-run" "${ST_ARGS[@]}"
+    then
+      bash "$TOOLS_DIR/sync-target.bash" push "${ST_ARGS[@]}"
+      return $EX_OK
+    fi
+
+    echo "[CONTROLE DIFF] sync-target diff ${ST_ARGS[*]}"
+    bash "$TOOLS_DIR/sync-target.bash" diff "${ST_ARGS[@]}"
+    printf "Confirmer le deploiement reel (%s) ? [o/N] : " "${ST_ARGS[*]}"
     read -r CONF_D
     if [ "$CONF_D" != "o" ] && [ "$CONF_D" != "O" ]
     then
       echo "[ANNULE] Aucun fichier envoye."
       return $EX_OK
     fi
-      bash "$TOOLS_DIR/sync-target.bash" push "$CIBLE_T"
+    bash "$TOOLS_DIR/sync-target.bash" push "${ST_ARGS[@]}"
     return $EX_OK
   fi
 
-  if [ "$CIBLE_T" = "ALL" ]
-  then
-     bash "$TOOLS_DIR/sync-target.bash" "$SOUS_CMD"
-  else
-      bash "$TOOLS_DIR/sync-target.bash" "$SOUS_CMD" "$CIBLE_T"
-  fi
+  bash "$TOOLS_DIR/sync-target.bash" "$SOUS_CMD" "${ST_ARGS[@]}"
 }
 
-# @description Action drift : lance drift-check.bash et propose la lecture.
-# @arg $1 string Machine optionnelle passee en CLI.
+# @description Action drift : lance drift-check.bash avec selecteur d'options.
+# @arg $@ string Machine ou options passees en CLI.
 # @stdout Sortie de drift-check.bash.
 # @exitcode 0 Toujours.
-# @example FN_ACTION_DRIFT ""
+# @example FN_ACTION_DRIFT "$@"
 FN_ACTION_DRIFT()
 {
-  CIBLE_DR="$1"
-  if [ -z "$CIBLE_DR" ] && [ -z "$CMD_DIRECTE" ]
+  DR_ARGS=("$@")
+
+  if [ ${#DR_ARGS[@]} -eq 0 ] && [ -z "$CMD_DIRECTE" ]
   then
     TMP_L="$TMP_DIR_RAM/drift.list"
     FN_LISTER_MACHINES_INV "$TMP_L" 1
@@ -534,22 +601,34 @@ FN_ACTION_DRIFT()
       return $EX_OK
     fi
     CIBLE_DR="$DERNIER_CHOIX"
+
+    if [ "$CIBLE_DR" = "SNAPSHOTS" ]
+    then
+      bash "$TOOLS_DIR/drift-check.bash" --only-snapshots --dry-run
+      return $EX_OK
+    fi
+
+    TMP_DO="$TMP_DIR_RAM/drift_opt.list"
+    echo "EXEC|Audit complet + mise a jour drift-report.md" > "$TMP_DO"
+    echo "DRY|Simulation --dry-run (sans ecrire drift-report.md)" >> "$TMP_DO"
+    if ! FN_CHOISIR_ITEM "Mode d'execution drift-check" "$TMP_DO" 0
+    then
+      return $EX_OK
+    fi
+
+    if [ "$CIBLE_DR" != "ALL" ]
+    then
+      DR_ARGS=("$CIBLE_DR")
+    fi
+    if [ "$DERNIER_CHOIX" = "DRY" ]
+    then
+      DR_ARGS+=(--dry-run)
+    fi
   fi
 
-  if [ "$CIBLE_DR" = "SNAPSHOTS" ]
-  then
-    bash "$TOOLS_DIR/drift-check.bash" --only-snapshots --dry-run
-    return $EX_OK
-  fi
+  bash "$TOOLS_DIR/drift-check.bash" "${DR_ARGS[@]}"
 
-  if [ "$CIBLE_DR" = "ALL" ] || [ -z "$CIBLE_DR" ]
-  then
-     bash "$TOOLS_DIR/drift-check.bash"
-  else
-      bash "$TOOLS_DIR/drift-check.bash" "$CIBLE_DR"
-  fi
-
-  if [ -f "$DRIFT_REPORT" ]
+  if [ -f "$DRIFT_REPORT" ] && ! FN_HAS_ARG "--dry-run" "${DR_ARGS[@]}"
   then
     printf "Afficher le rapport %s ? [o/N] : " "$(basename "$DRIFT_REPORT")"
     read -r AFF_R
@@ -571,9 +650,9 @@ FN_ACTION_NEW()
   : > "$TMP_O"
   for ORG_I in $ORGS_DISPO
   do
-    echo "$ORG_I|Organisation Forgejo $ORG_I" >> "$TMP_O"
+    echo "$ORG_I|Organisation Forge $ORG_I" >> "$TMP_O"
   done
-  if ! FN_CHOISIR_ITEM "1/5 Organisation Forgejo" "$TMP_O" 0
+  if ! FN_CHOISIR_ITEM "1/5 Organisation Forge" "$TMP_O" 0
   then
     return $EX_OK
   fi
@@ -596,7 +675,7 @@ FN_ACTION_NEW()
   N_MACH="$DERNIER_CHOIX"
 
   TMP_V="$TMP_DIR_RAM/new_vis.list"
-  echo "--private|Projet prive (Forgejo uniquement)" > "$TMP_V"
+  echo "--private|Projet prive (Forge uniquement)" > "$TMP_V"
   echo "--public|Projet public (Pipeline A GitLab/GitHub/Drive)" >> "$TMP_V"
   if ! FN_CHOISIR_ITEM "4/5 Visibilite du projet" "$TMP_V" 0
   then
@@ -628,15 +707,63 @@ FN_ACTION_NEW()
 
   if [ -n "$N_DESC" ]
   then
-     bash "$TOOLS_DIR/proj-new.bash" \
+    bash "$TOOLS_DIR/proj-new.bash" \
       "$N_ORG" "$N_NOM" --machine "$N_MACH" "$N_VIS" --desc "$N_DESC"
   else
-     bash "$TOOLS_DIR/proj-new.bash" \
+    bash "$TOOLS_DIR/proj-new.bash" \
       "$N_ORG" "$N_NOM" --machine "$N_MACH" "$N_VIS"
   fi
 }
 
-# @description Action vault : view, edit ou rekey d'un fichier .vault.*.
+# @description Cree un nouveau coffre chiffre ansible-vault (infra ou admin).
+# @arg Aucun.
+# @stdout Sortie ansible-vault create.
+# @exitcode 0 Toujours.
+# @example FN_CREER_VAULT
+FN_CREER_VAULT()
+{
+  TMP_VK="$TMP_DIR_RAM/vault_key.list"
+  echo "infra|Cle INFRA (secrets prod, host_vars, snapshots)" > "$TMP_VK"
+  echo "admin|Cle ADMIN (jetons API Forge uniquement, jamais sur controleur)" >> "$TMP_VK"
+
+  if ! FN_CHOISIR_ITEM "Cle de chiffrement du nouveau coffre" "$TMP_VK" 0
+  then
+    return $EX_OK
+  fi
+  TYPE_CLE="$DERNIER_CHOIX"
+
+  echo "Chemin relatif dans core/infra-ops/"
+  echo "  Exemples : inventory/host_vars/srv-01/vault.yml"
+  echo "             configs/srv-01/app/secrets.vault.env"
+  printf "Chemin relatif : "
+  read -r REL_NEW
+
+  if [ -z "$REL_NEW" ]
+  then
+    echo "[ANNULE] Chemin vide."
+    return $EX_OK
+  fi
+
+  case "$REL_NEW" in
+    /*|*..*)
+      echo "[ERREUR] Chemin relatif strict attendu (sans / initial ni ..)." >&2
+      return $EX_OK
+      ;;
+  esac
+
+  CIBLE_NEW="$INFRA_OPS_DIR/$REL_NEW"
+  if [ -e "$CIBLE_NEW" ]
+  then
+    echo "[ERREUR] Le fichier existe deja : $REL_NEW" >&2
+    return $EX_OK
+  fi
+
+  mkdir -p "$(dirname "$CIBLE_NEW")"
+  OPS_VAULT_KEY="$TYPE_CLE" EDITOR="$EDITEUR_ACTIF" ansible-vault create \
+    --vault-password-file "$VAULT_CLIENT" "$CIBLE_NEW"
+}
+
+# @description Action vault : create (NEW_VAULT), view, edit ou rekey.
 # @arg Aucun.
 # @stdout Sortie ansible-vault.
 # @exitcode 0 Toujours.
@@ -644,30 +771,33 @@ FN_ACTION_NEW()
 FN_ACTION_VAULT()
 {
   TMP_VF="$TMP_DIR_RAM/vaults.list"
-  : > "$TMP_VF"
-  for FIC_V in $(find "$INFRA_OPS_DIR" -type f \
-    \( -name '*.vault.*' -o -name 'vault.yml' \) | sort)
+  echo "NEW_VAULT|[CREER] Nouveau fichier chiffre ansible-vault (infra ou admin)" > "$TMP_VF"
+
+  for FIC_V in $(find "$INFRA_OPS_DIR" -path '*/.git' -prune -o \
+    -type f \( -name '*.vault.*' -o -name 'vault.yml' \) -print | sort)
   do
     REL_V="${FIC_V#$INFRA_OPS_DIR/}"
     if [ "$(basename "$FIC_V")" = "forgejo-api.vault.env" ]
     then
-      echo "$REL_V|[cle ADMIN] Jeton API Forgejo" >> "$TMP_VF"
+      echo "$REL_V|[cle ADMIN] Jeton API Forge" >> "$TMP_VF"
     else
       echo "$REL_V|[cle INFRA] Secret ou snapshot exploitation" >> "$TMP_VF"
     fi
   done
 
-  if [ ! -s "$TMP_VF" ]
-  then
-    echo "Aucun fichier vault detecte dans $INFRA_OPS_DIR."
-    return $EX_OK
-  fi
-
   if ! FN_CHOISIR_ITEM "Fichier ansible-vault" "$TMP_VF" 0
   then
     return $EX_OK
   fi
-  SEL_V="$INFRA_OPS_DIR/$DERNIER_CHOIX"
+
+  if [ "$DERNIER_CHOIX" = "NEW_VAULT" ]
+  then
+    FN_CREER_VAULT
+    return $EX_OK
+  fi
+
+  SEL_REL="$DERNIER_CHOIX"
+  SEL_V="$INFRA_OPS_DIR/$SEL_REL"
 
   if [ "$(basename "$SEL_V")" = "forgejo-api.vault.env" ]
   then
@@ -681,7 +811,7 @@ FN_ACTION_VAULT()
   echo "edit|Modifier le fichier dans l'editeur ($EDITEUR_ACTIF)" >> "$TMP_VA"
   echo "rekey|Changer le mot de passe de ce fichier" >> "$TMP_VA"
 
-  if ! FN_CHOISIR_ITEM "Operation sur $DERNIER_CHOIX" "$TMP_VA" 0
+  if ! FN_CHOISIR_ITEM "Operation sur $SEL_REL" "$TMP_VA" 0
   then
     return $EX_OK
   fi
@@ -700,7 +830,6 @@ FN_ACTION_VAULT()
     OPS_VAULT_KEY="$TYPE_CLE" ansible-vault rekey \
       --vault-password-file "$VAULT_CLIENT" "$SEL_V"
   fi
-
 }
 
 # @description Affiche la mini-doc integree ou un guide de 00_SYSTEM/guides/.
@@ -711,7 +840,7 @@ FN_ACTION_VAULT()
 FN_ACTION_DOC()
 {
   TMP_D="$TMP_DIR_RAM/docs.list"
-  echo "CHEATSHEET|Aide-memoire rapide des 7 commandes et cles Vault" > "$TMP_D"
+  echo "CHEATSHEET|Aide-memoire rapide des commandes et cles Vault" > "$TMP_D"
 
   if [ -d "$GUIDES_DIR" ]
   then
@@ -730,20 +859,20 @@ FN_ACTION_DOC()
   if [ "$DERNIER_CHOIX" = "CHEATSHEET" ]
   then
     echo ""
-    echo "=== AIDE-MEMOIRE COCKPIT OPS ==="
-    echo "  ops sync   : Forgejo -> Workspace (cle admin, ne touche pas aux modifs)"
-    echo "  ops push   : ssot-gen + controle anti-fuite + commit/push Forgejo"
+    echo "=== AIDE-MEMOIRE COCKPIT OPS (v$VERSION_SCRIPT) ==="
+    echo "  ops sync   : previsualise (--dry-run) puis synchro Forge -> Workspace"
+    echo "  ops push   : ssot-gen + controle anti-fuite + commit/push Forge"
     echo "  ops diff   : compare sha256/droits entre Workspace et cibles Niveau 1"
-    echo "  ops deploy : simule (--dry-run) puis deploie en Niveau 1 (cle infra)"
-    echo "  ops pull   : rapatrie une modif SSH urgente (refuse sur les vault)"
+    echo "  ops deploy : lance diff puis deploie en Niveau 1 (cle infra)"
+    echo "  ops pull   : rapatrie depuis une cible (--only-missing disponible)"
     echo "  ops drift  : audit 3 couches -> drift-report.md (cle infra)"
     echo "  ops ssot   : regenere Mermaid + blocs AUTO (100% local)"
     echo "  ops new    : cree un nouveau projet en cascade (cle admin)"
-    echo "  ops vault  : view / edit / rekey des fichiers .vault.*"
+    echo "  ops vault  : create (NEW_VAULT) / view / edit / rekey"
     echo ""
-    echo "=== MODELES CLES VAULT (2 CLES) ==="
-    echo "  infra : targets.vault.csv, secrets prod, snapshots (/etc Pi)"
-    echo "  admin : forgejo-api.vault.env uniquement (PC)"
+    echo "=== MODELE 2 CLES VAULT ==="
+    echo "  infra : targets.vault.csv, secrets prod, host_vars, snapshots"
+    echo "  admin : forgejo-api.vault.env uniquement (poste admin)"
     echo "  Auto  : monter Cryptomator (Encrypted Vault) avant 'ops'."
     return $EX_OK
   fi
@@ -765,21 +894,21 @@ FN_ACTION_DOC()
 FN_BOUCLE_COCKPIT()
 {
   TMP_MENU="$TMP_DIR_RAM/main.menu"
-  echo "sync|Synchroniser Forgejo -> Workspace (ws-sync)" > "$TMP_MENU"
+  echo "sync|Synchroniser Forge -> Workspace (ws-sync + preview)" > "$TMP_MENU"
   echo "push|Controler, committer et pousser le Workspace (ws-push)" >> "$TMP_MENU"
   echo "diff|Comparer les fichiers deployes Niveau 1 (sync-target diff)" >> "$TMP_MENU"
-  echo "deploy|Deployer un projet ou une machine (sync-target push)" >> "$TMP_MENU"
-  echo "pull|Rapatrier une modif SSH urgente (sync-target pull)" >> "$TMP_MENU"
+  echo "deploy|Deployer un projet ou une machine (diff + sync-target push)" >> "$TMP_MENU"
+  echo "pull|Rapatrier une config (--only-missing ou complet)" >> "$TMP_MENU"
   echo "drift|Audit de derive 3 couches (drift-check)" >> "$TMP_MENU"
   echo "ssot|Regenerer Mermaid et tables AUTO (ssot-gen)" >> "$TMP_MENU"
   echo "new|Assistant de creation projet en cascade (proj-new)" >> "$TMP_MENU"
-  echo "vault|Gerer les fichiers chiffres ansible-vault" >> "$TMP_MENU"
+  echo "vault|Creer, consulter, editer ou rekey un coffre ansible-vault" >> "$TMP_MENU"
   echo "doc|Mini-doc integree et guides quotidiens" >> "$TMP_MENU"
   echo "quit|Quitter le cockpit ops" >> "$TMP_MENU"
 
   for TOUR in $(seq 1 999)
   do
-    if ! FN_CHOISIR_ITEM "Cockpit Smart CMDB (ops)" "$TMP_MENU" 1
+    if ! FN_CHOISIR_ITEM "Cockpit Smart CMDB (ops v$VERSION_SCRIPT)" "$TMP_MENU" 1
     then
       break
     fi
@@ -790,7 +919,7 @@ FN_BOUCLE_COCKPIT()
     fi
 
     echo ""
-    FN_EXECUTER_COMMANDE "$DERNIER_CHOIX" ""
+    FN_EXECUTER_COMMANDE "$DERNIER_CHOIX"
     echo ""
     printf "Appuyer sur Entree pour revenir au cockpit..."
     read -r PAUSE_TMP
@@ -799,45 +928,48 @@ FN_BOUCLE_COCKPIT()
 
 # @description Route une commande vers la fonction metier correspondante.
 # @arg $1 string Nom de la commande (sync, push, diff, deploy, etc.).
-# @arg $2 string Cible optionnelle.
+# @arg $@ string Arguments supplementaires transmis a l'action.
 # @stdout Sortie de la commande executee.
 # @exitcode 0 Si la commande est connue.
 # @exitcode 64 Si la commande est inconnue.
-# @example FN_EXECUTER_COMMANDE "ssot" ""
+# @example FN_EXECUTER_COMMANDE "pull" "app-web" "--only-missing"
 FN_EXECUTER_COMMANDE()
 {
-  if [ "$1" = "sync" ]
+  CMD_ACT="$1"
+  shift
+
+  if [ "$CMD_ACT" = "sync" ]
   then
-    FN_ACTION_SYNC "$2"
-  elif [ "$1" = "push" ]
+    FN_ACTION_SYNC "$@"
+  elif [ "$CMD_ACT" = "push" ]
   then
-    FN_ACTION_PUSH "$2"
-  elif [ "$1" = "diff" ]
+    FN_ACTION_PUSH "$@"
+  elif [ "$CMD_ACT" = "diff" ]
   then
-    FN_ACTION_SYNC_TARGET "diff" "$2"
-  elif [ "$1" = "deploy" ]
+    FN_ACTION_SYNC_TARGET "diff" "$@"
+  elif [ "$CMD_ACT" = "deploy" ]
   then
-    FN_ACTION_SYNC_TARGET "push" "$2"
-  elif [ "$1" = "pull" ]
+    FN_ACTION_SYNC_TARGET "push" "$@"
+  elif [ "$CMD_ACT" = "pull" ]
   then
-    FN_ACTION_SYNC_TARGET "pull" "$2"
-  elif [ "$1" = "drift" ]
+    FN_ACTION_SYNC_TARGET "pull" "$@"
+  elif [ "$CMD_ACT" = "drift" ]
   then
-    FN_ACTION_DRIFT "$2"
-  elif [ "$1" = "ssot" ]
+    FN_ACTION_DRIFT "$@"
+  elif [ "$CMD_ACT" = "ssot" ]
   then
-    bash "$SSOT_SCRIPT"
-  elif [ "$1" = "new" ]
+    bash "$SSOT_SCRIPT" "$@"
+  elif [ "$CMD_ACT" = "new" ]
   then
     FN_ACTION_NEW
-  elif [ "$1" = "vault" ]
+  elif [ "$CMD_ACT" = "vault" ]
   then
     FN_ACTION_VAULT
-  elif [ "$1" = "doc" ]
+  elif [ "$CMD_ACT" = "doc" ]
   then
     FN_ACTION_DOC
   else
-    FN_ANOMALIE $EX_USAGE "Commande inconnue : $1 (voir ops --help)"
+    FN_ANOMALIE $EX_USAGE "Commande inconnue : $CMD_ACT (voir ops --help)"
   fi
 }
 
@@ -849,42 +981,37 @@ trap FN_NETTOYER EXIT INT TERM
 
 for ARG in "$@"
 do
-  if [ $MODE_PREVIEW -eq 1 ] && [ -z "$PREVIEW_ID" ]
+  if [ "$MODE_PREVIEW" -eq 1 ] && [ -z "$PREVIEW_ID" ]
   then
     PREVIEW_ID="$ARG"
     continue
-  fi
-  if [ "$ARG" = "-h" ] || [ "$ARG" = "--help" ]
-  then
-    FN_AIDE
-    exit $EX_OK
-  fi
-  if [ "$ARG" = "-v" ] || [ "$ARG" = "--version" ]
-  then
-    echo "$NOM_SCRIPT version $VERSION_SCRIPT"
-    exit $EX_OK
   fi
   if [ "$ARG" = "--no-fzf" ]
   then
     FORCE_NO_FZF=1
     continue
   fi
-  if [ "$ARG" = "--preview" ]
-  then
-    MODE_PREVIEW=1
-    continue
-  fi
   if [ -z "$CMD_DIRECTE" ]
   then
+    if [ "$ARG" = "-h" ] || [ "$ARG" = "--help" ]
+    then
+      FN_AIDE
+      exit $EX_OK
+    fi
+    if [ "$ARG" = "-v" ] || [ "$ARG" = "--version" ]
+    then
+      echo "$NOM_SCRIPT version $VERSION_SCRIPT"
+      exit $EX_OK
+    fi
+    if [ "$ARG" = "--preview" ]
+    then
+      MODE_PREVIEW=1
+      continue
+    fi
     CMD_DIRECTE="$ARG"
     continue
   fi
-  if [ -z "$ARG_EXTRA" ]
-  then
-    ARG_EXTRA="$ARG"
-    continue
-  fi
-  FN_ANOMALIE $EX_USAGE "Argument en trop : $ARG"
+  ARGS_EXTRA+=("$ARG")
 done
 
 if [ ! -f "$FICHIER_CONF" ]
@@ -892,7 +1019,7 @@ then
   FN_ANOMALIE $EX_CONFIG "Configuration introuvable : $FICHIER_CONF"
 fi
 
-if [ $MODE_PREVIEW -eq 1 ]
+if [ "$MODE_PREVIEW" -eq 1 ]
 then
   FN_AFFICHER_PREVIEW "$PREVIEW_ID"
   exit $EX_OK
@@ -905,7 +1032,7 @@ then
   EDITEUR_ACTIF="$EDITOR"
 fi
 
-if [ $FORCE_NO_FZF -eq 0 ] && command -v fzf >/dev/null 2>&1
+if [ "$FORCE_NO_FZF" -eq 0 ] && command -v fzf >/dev/null 2>&1
 then
   USE_FZF=1
 fi
@@ -916,7 +1043,7 @@ chmod 700 "$TMP_DIR_RAM"
 
 if [ -n "$CMD_DIRECTE" ]
 then
-  FN_EXECUTER_COMMANDE "$CMD_DIRECTE" "$ARG_EXTRA"
+  FN_EXECUTER_COMMANDE "$CMD_DIRECTE" "${ARGS_EXTRA[@]}"
 else
   FN_BOUCLE_COCKPIT
 fi

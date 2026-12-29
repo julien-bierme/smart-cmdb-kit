@@ -1,0 +1,50 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : main.yml
+# Description  : Variables par defaut du role Ansible hardening_ssh.
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      defaults/main.yml      #
+# ------------------------------------ #
+
+---
+HARDENING_SSH_DIR: "/etc/ssh/sshd_config.d"
+HARDENING_SSH_BACKUP_DIR: "/tmp/.ansible_sshd_backup"
+
+# Liste blanche globale AllowUsers (ex: ["admin@198.18.30.0/24"])
+HARDENING_SSH_ADMIN_ALLOW: []
+HARDENING_SSH_DENY_USERS: []
+HARDENING_SSH_LISTEN_ADDRESS: ""
+HARDENING_SSH_CHANNEL_TIMEOUT: "session=10m"
+HARDENING_SSH_ALLOW_RSA_HOSTKEY: false
+
+# Exemptions PerSourcePenalties (OpenSSH 9.9+)
+HARDENING_SSH_EXEMPT_NETWORKS:
+  - "198.18.10.5/32"
+
+# Bloc conditionnel 90-local-match-ansible.conf (acces controleur Ansible)
+HARDENING_SSH_ENABLE_LAN_ANSIBLE_MATCH: true
+HARDENING_SSH_ANSIBLE_USER: "ansible"
+HARDENING_SSH_ANSIBLE_IP: "198.18.10.5"
+HARDENING_SSH_ANSIBLE_MAX_SESSIONS: 10
+
+# Drop-ins supplementaires deja prets (liste de {src: ..., dest: ...})
+HARDENING_SSH_EXTRA_FILES: []
+
+# Drop-ins obsoletes a purger automatiquement lors du passage
+HARDENING_SSH_OBSOLETE_FILES: []
+
+# Gestion robuste ssh.socket (Ubuntu 24.04+/26.04) :
+# Desactive, purge RequiredBy=ssh.service, masque ssh.socket puis active ssh
+HARDENING_SSH_DISABLE_SOCKET: true
+HARDENING_SSH_SYSTEMD_AFTER_UNIT: ""
+
+# Garde-fou anti-lockout sshd -T -C (laisser vide sur le controleur local)
+HARDENING_SSH_SELF_CHECK_USER: "ansible"
+HARDENING_SSH_SELF_CHECK_ADDR: "{{ HARDENING_SSH_ANSIBLE_IP }}"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

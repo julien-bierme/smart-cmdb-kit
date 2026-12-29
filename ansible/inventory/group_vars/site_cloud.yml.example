@@ -1,0 +1,22 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : site_cloud.yml.example
+# Description  : Variables de groupe pour les VM cloud externes (badge PUBLIC).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      site_cloud.yml         #
+# ------------------------------------ #
+
+---
+BASELINE_PROMPT_ENV: "PUBLIC"
+HARDENING_SSH_ENABLE_LAN_ANSIBLE_MATCH: false
+HARDENING_SSH_ANSIBLE_IP: "198.18.120.1"
+HARDENING_SSH_SELF_CHECK_ADDR: "198.18.120.1"
+HARDENING_SSH_DENY_USERS:
+  - "cloud-default"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

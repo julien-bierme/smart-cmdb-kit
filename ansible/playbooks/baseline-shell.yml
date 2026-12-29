@@ -1,7 +1,7 @@
 #
 # Auteur       : Julien Bierme
 # Fichier      : baseline-shell.yml
-# Description  : Applique le role baseline_shell v1 sur le parc Linux.
+# Description  : Applique le role baseline_shell v2 sur le groupe ansible_actifs.
 #
 ################################################################################
 
@@ -10,8 +10,8 @@
 # ------------------------------------ #
 
 ---
-- name: Deploiement du socle baseline_shell
-  hosts: linux_hosts
+- name: Deploiement du socle baseline_shell v2
+  hosts: ansible_actifs
   become: true
   roles:
     - role: baseline_shell

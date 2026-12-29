@@ -1,0 +1,84 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : 01-zero-trust.conf
+# Description  : Socle OpenSSH Zero-Trust et Post-Quantique (OpenSSH 9.2+).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      01-zero-trust.conf     #
+# ------------------------------------ #
+
+# Authentification stricte par cle publique uniquement
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+UsePAM yes
+HostbasedAuthentication no
+IgnoreRhosts yes
+GSSAPIAuthentication no
+KerberosAuthentication no
+StrictModes yes
+AuthorizedKeysFile .ssh/authorized_keys
+
+# Surface reseau et comptes autorises
+AddressFamily inet
+{% if HARDENING_SSH_LISTEN_ADDRESS | default('') != '' %}
+ListenAddress {{ HARDENING_SSH_LISTEN_ADDRESS }}
+{% endif %}
+{% if HARDENING_SSH_DENY_USERS | default([]) | length > 0 %}
+DenyUsers {{ HARDENING_SSH_DENY_USERS | join(' ') }}
+{% endif %}
+{% if HARDENING_SSH_ADMIN_ALLOW | default([]) | length > 0 %}
+AllowUsers {{ HARDENING_SSH_ADMIN_ALLOW | join(' ') }}
+{% endif %}
+
+# Cryptographie Post-Quantique Hybride et AEAD 256 bits
+KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256
+Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com
+MACs hmac-sha2-512-etm@openssh.com
+{% if HARDENING_SSH_ALLOW_RSA_HOSTKEY | default(false) | bool %}
+HostKeyAlgorithms ssh-ed25519,rsa-sha2-512
+{% else %}
+HostKeyAlgorithms ssh-ed25519
+{% endif %}
+PubkeyAcceptedAlgorithms ssh-ed25519,sk-ssh-ed25519@openssh.com
+RequiredRSASize 3072
+RekeyLimit 512M 1h
+
+# Surface minimale et blocage des rebonds
+X11Forwarding no
+AllowTcpForwarding no
+AllowAgentForwarding no
+AllowStreamLocalForwarding no
+PermitTunnel no
+GatewayPorts no
+PermitUserEnvironment no
+PermitUserRC no
+ExposeAuthInfo no
+DebianBanner no
+VersionAddendum none
+PrintMotd no
+Compression no
+
+# Limites de sessions, timeouts et audit
+LoginGraceTime 20
+MaxAuthTries 3
+MaxSessions 4
+MaxStartups 10:30:60
+PerSourceMaxStartups 4
+PerSourceNetBlockSize 32:64
+ChannelTimeout {{ HARDENING_SSH_CHANNEL_TIMEOUT }}
+UnusedConnectionTimeout 5m
+ClientAliveInterval 60
+ClientAliveCountMax 3
+TCPKeepAlive no
+LogLevel VERBOSE
+SyslogFacility AUTH
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

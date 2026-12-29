@@ -4,6 +4,14 @@ Toutes les évolutions notables de **Smart CMDB Kit** sont consignées dans ce f
 
 ---
 
+## [2.1.0] - 2026-12-29
+
+### Ajouts
+* **Alerting SMTP HTML sans dépendance (`controller/send-alert.py` v1.1.0) :** client `python3` stdlib `multipart/alternative` (bandeau couleur selon tag/sujet, cartes KPI, tableaux zébrés responsives, badges de statut, pastilles de ports, `Auto-Submitted: auto-generated`) + `controller/send-alert.conf.example`.
+* **Hooks CI `if: failure()` (`ci-templates/`) :** notification `[INFRA-CRITICAL]` sur échec des Pipelines A & B via secrets Forgejo et variable `ALERT_CI_ENABLED`.
+
+---
+
 ## [2.0.0] - 2026-12-29
 
 ### Ajouts majeurs

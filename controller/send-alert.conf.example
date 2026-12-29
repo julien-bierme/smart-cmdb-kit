@@ -1,0 +1,23 @@
+#
+# Auteur       : Julien Bierme
+# Fichier      : send-alert.conf.example
+# Description  : Modele de configuration pour send-alert.py (SMTP STARTTLS).
+#
+################################################################################
+
+# ------------------------------------ #
+#    DEBUT      send-alert.conf        #
+# ------------------------------------ #
+
+SMTP_HOST="smtp.example.com"
+SMTP_PORT="587"
+SMTP_TIMEOUT="15"
+SMTP_TLS_MODE="starttls"
+SMTP_FROM_NAME="Infra Alerts"
+ALERT_ENABLED="true"
+ALERT_PREFIX="INFRA"
+ALERT_ENV_FILE="/etc/infra-alerts/smtp.env"
+
+# ---------------------------------------------------------------------------- #
+#                                    FIN                                       #
+# ---------------------------------------------------------------------------- #

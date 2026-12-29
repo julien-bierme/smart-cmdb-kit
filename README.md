@@ -1,4 +1,4 @@
-# Smart CMDB Kit (`v2.0.0`)
+# Smart CMDB Kit (`v2.1.0`)
 
 Architecture **Docs-as-Code**, **Single Source of Truth (SSOT)** et **Zero-Trust** clé en main pour documenter, exploiter, durcir et auditer une infrastructure Linux multi-sites (homelab, PME ou hybride On-Premise / Cloud) en combinant Git, Obsidian, Ansible, `ansible-vault`, Forgejo CI et des agents IA sans jamais exposer de secret.
 
@@ -26,7 +26,7 @@ smart-cmdb-kit/
 ├── README.md                     # Présentation générale et démarrage rapide
 ├── SECURITY.md                   # Modèle de sécurité et signalement de vulnérabilités
 ├── CONTRIBUTING.md               # Normes de code, règles RFC 2544 et conventions PR
-├── CHANGELOG.md                  # Historique des versions (v1.0.0 -> v2.0.0)
+├── CHANGELOG.md                  # Historique des versions (v1.0.0 -> v2.1.0)
 ├── LICENSE                       # Licence MIT
 │
 ├── ansible/                      # Automatisation Niveau 2 (Ansible Core)
@@ -44,7 +44,7 @@ smart-cmdb-kit/
 │   └── sudo/                     # Modèles sudoers Zero NOPASSWD: ALL + sudo-io
 │
 ├── bin/                          # 10 outils CLI Bash autonomes (+ *.conf.example)
-│   ├── ops.bash                  # Cockpit interactif fzf / Bash v2.0.0 (sync, push, diff, deploy, pull, drift, ssot, new, vault, doc)
+│   ├── ops.bash                  # Cockpit interactif fzf / Bash v2.1.0 (sync, push, diff, deploy, pull, drift, ssot, new, vault, doc)
 │   ├── sync-target.bash          # Moteur Niveau 1 SSH ControlMaster v1.1.0 (--only-missing)
 │   ├── drift-check.bash          # Audit de dérive 3 couches depuis le poste admin
 │   ├── ssot-gen.bash             # Générateur idempotent Mermaid + blocs AUTO (DEPLOY_MAP / FLOWS)
@@ -104,7 +104,7 @@ ls -la examples/acme-lab/
 
 ---
 
-## 4. Exploitation quotidienne via `ops` (`v2.0.0`)
+## 4. Exploitation quotidienne via `ops` (`v2.1.0`)
 
 ```bash
 ops                                       # Ouvre le cockpit interactif (fzf + preview ou --no-fzf)

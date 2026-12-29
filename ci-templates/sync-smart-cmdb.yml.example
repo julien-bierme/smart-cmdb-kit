@@ -120,3 +120,39 @@ jobs:
 # ---------------------------------------------------------------------------- #
 #                                    FIN                                       #
 # ---------------------------------------------------------------------------- #
+
+      - name: Alerte SMTP en cas d'echec du workflow
+        if: failure() && (vars.ALERT_CI_ENABLED || 'true') == 'true'
+        shell: bash
+        env:
+          SMTP_HOST: ${{ vars.SMTP_HOST || 'smtp.example.com' }}
+          SMTP_PORT: ${{ vars.SMTP_PORT || '587' }}
+          SMTP_TLS_MODE: "starttls"
+          SMTP_FROM_NAME: "Forgejo CI"
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_TO: ${{ secrets.SMTP_TO }}
+          REPO_FULL: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
+          WF_NAME: ${{ github.workflow }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ ! -x /usr/local/bin/send-alert.py ]
+          then
+            echo "[ALERTE] /usr/local/bin/send-alert.py absent." >&2
+            exit 0
+          fi
+          TMP_BODY=$(mktemp)
+          trap 'rm -f "$TMP_BODY"' EXIT
+          printf '# Echec workflow Forgejo Actions\n\n' > "$TMP_BODY"
+          printf '* **Depot :** `%s` | **Ref :** `%s` | **Run :** `%s` | **Commit :** `%s`\n' \
+            "$REPO_FULL" "$REF_NAME" "$RUN_ID" "${COMMIT_SHA:0:8}" >> "$TMP_BODY"
+          printf '\n## Details\n\n| Champ | Valeur |\n| :--- | :--- |\n' >> "$TMP_BODY"
+          printf '| Workflow | `%s` |\n| Depot | `%s` |\n| Reference | `%s` |\n| Statut | `ECHEC` |\n' \
+            "$WF_NAME" "$REPO_FULL" "$REF_NAME" >> "$TMP_BODY"
+          /usr/local/bin/send-alert.py \
+            --tag CRITICAL \
+            --subject "Echec CI : $REPO_FULL ($REF_NAME)" \
+            --body-file "$TMP_BODY" || true

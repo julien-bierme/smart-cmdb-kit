@@ -17,6 +17,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: "Forcer une resynchronisation complete Drive (--force-full)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   sanitize-and-mirror:
@@ -32,7 +38,7 @@ jobs:
           set -e
           rm -rf .git
           git init -q
-          AUTH_FJ=$(printf 'x-access-token:\%s' "$FORGEJO_TOKEN" | base64 -w 0)
+          AUTH_FJ=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w 0)
           git -c http.extraheader="Authorization: Basic $AUTH_FJ" \
             fetch -q --tags "http://127.0.0.1:6000/$REPO_FULL.git" \
             "+refs/heads/*:refs/remotes/origin/*"
@@ -52,22 +58,29 @@ jobs:
             --src "$PWD" \
             --dest /tmp/smart-cmdb-staging
 
-      - name: Sync Google Drive CMDB (Google Docs natifs)
+      - name: Sync Google Drive CMDB (incremental SHA-256, Google Docs natifs)
         if: (vars.SYNC_DRIVE_CMDB || 'true') == 'true'
         shell: bash
         env:
           RCLONE_CONF_GDRIVE: ${{ secrets.RCLONE_CONF_GDRIVE }}
+          FORCE_FULL: ${{ inputs.force_full || 'false' }}
         run: |
           set -e
           umask 077
           TMP_RC=$(mktemp)
           trap 'rm -f "$TMP_RC"' EXIT
           printf '%s\n' "$RCLONE_CONF_GDRIVE" > "$TMP_RC"
+          OPT_EXTRA=()
+          if [ "$FORCE_FULL" = "true" ]
+          then
+            OPT_EXTRA+=(--force-full)
+          fi
           /usr/local/bin/sync-drive.bash \
             --mode cmdb \
             --src /tmp/smart-cmdb-staging \
             --remote-dir "CMDB" \
-            --rclone-conf "$TMP_RC"
+            --rclone-conf "$TMP_RC" \
+            "${OPT_EXTRA[@]}"
 
       - name: Option Miroir GitHub prive sanitise
         if: (vars.SYNC_GITHB_PRIVATE || 'false') == 'true'
@@ -80,7 +93,7 @@ jobs:
           set -e
           TMP_MIR=$(mktemp -d)
           trap 'rm -rf "$TMP_MIR"' EXIT
-          AUTH_GH=$(printf 'x-access-token:\%s' "$GITHB_PRIVATE_PAT" | base64 -w 0)
+          AUTH_GH=$(printf 'x-access-token:%s' "$GITHB_PRIVATE_PAT" | base64 -w 0)
           git -c http.extraheader="Authorization: Basic $AUTH_GH" \
             clone -q "https://github.com/$GITHUB_USER/$MIRROR_REPO.git" "$TMP_MIR"
           rsync -a --delete --exclude='.git/' \

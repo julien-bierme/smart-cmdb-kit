@@ -20,6 +20,12 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: "Forcer une resynchronisation complete Drive (--force-full)"
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   verify-and-mirror:
@@ -35,7 +41,7 @@ jobs:
           set -e
           rm -rf .git
           git init -q
-          AUTH_FJ=$(printf 'x-access-token:\%s' "$FORGEJO_TOKEN" | base64 -w 0)
+          AUTH_FJ=$(printf 'x-access-token:%s' "$FORGEJO_TOKEN" | base64 -w 0)
           git -c http.extraheader="Authorization: Basic $AUTH_FJ" \
             fetch -q --tags "http://127.0.0.1:6000/$REPO_FULL.git" \
             "+refs/heads/*:refs/remotes/origin/*"
@@ -98,7 +104,7 @@ jobs:
             for MOTIF in $FORBIDDEN_PATTERNS
             do
               IFS="$OLD_IFS"
-              MOTIF=$(printf "\%s" "$MOTIF" | tr -d '\r')
+              MOTIF=$(printf "%s" "$MOTIF" | tr -d '\r')
               if [ -z "$MOTIF" ]
               then
                 IFS='
@@ -194,7 +200,7 @@ jobs:
             echo "Verification depot GitLab : $GITLAB_USER/$REPO_NAME"
             CODE_GL=$(curl -s -o /dev/null -w '%{http_code}' \
               -H "PRIVATE-TOKEN: $GITLAB_PAT" \
-              "https://gitlab.com/api/v4/projects/${GITLAB_USER}\%2F${REPO_NAME}")
+              "https://gitlab.com/api/v4/projects/${GITLAB_USER}%2F${REPO_NAME}")
 
             if [ "$CODE_GL" = "404" ]
             then
@@ -215,7 +221,7 @@ jobs:
               exit 1
             fi
 
-            AUTH_GL=$(printf 'oauth2:\%s' "$GITLAB_PAT" | base64 -w 0)
+            AUTH_GL=$(printf 'oauth2:%s' "$GITLAB_PAT" | base64 -w 0)
             git -c http.extraheader="Authorization: Basic $AUTH_GL" \
               push "https://gitlab.com/$GITLAB_USER/$REPO_NAME.git" \
               "HEAD:refs/heads/main"
@@ -252,7 +258,7 @@ jobs:
               exit 1
             fi
 
-            AUTH_GH=$(printf 'x-access-token:\%s' "$GITHB_PUBLIC_PAT" | base64 -w 0)
+            AUTH_GH=$(printf 'x-access-token:%s' "$GITHB_PUBLIC_PAT" | base64 -w 0)
             git -c http.extraheader="Authorization: Basic $AUTH_GH" \
               push "https://github.com/$GITHUB_USER/$REPO_NAME.git" \
               "HEAD:refs/heads/main"
@@ -261,7 +267,7 @@ jobs:
             echo "[OK] Push HTTPS GitHub public termine."
           fi
 
-      - name: Sync Google Drive GITHUB_PUBLIC (Google Docs)
+      - name: Sync Google Drive GITHUB_PUBLIC (incremental SHA-256, Google Docs)
         if: >-
           (github.ref == 'refs/heads/main' ||
           startsWith(github.ref, 'refs/tags/v')) &&
@@ -270,6 +276,7 @@ jobs:
         env:
           RCLONE_CONF_GDRIVE: ${{ secrets.RCLONE_CONF_GDRIVE }}
           REPO_FULL: ${{ github.repository }}
+          FORCE_FULL: ${{ inputs.force_full || 'false' }}
         run: |
           set -e
           umask 077
@@ -277,12 +284,18 @@ jobs:
           TMP_RC=$(mktemp)
           trap 'rm -f "$TMP_RC"' EXIT
           printf '%s\n' "$RCLONE_CONF_GDRIVE" > "$TMP_RC"
+          OPT_EXTRA=()
+          if [ "$FORCE_FULL" = "true" ]
+          then
+            OPT_EXTRA+=(--force-full)
+          fi
           /usr/local/bin/sync-drive.bash \
             --mode public \
             --src "$PWD" \
             --remote-dir "GITHUB_PUBLIC/$REPO_NAME" \
             --rclone-conf "$TMP_RC" \
-            --prefix "$REPO_NAME"
+            --prefix "$REPO_NAME" \
+            "${OPT_EXTRA[@]}"
 
 # ---------------------------------------------------------------------------- #
 #                                    FIN                                       #
